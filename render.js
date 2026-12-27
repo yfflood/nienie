@@ -55,7 +55,7 @@ window.SugarToy = (() => {
     varying vec4 vColor;
     uniform vec3 centerTint, waxTint;
     uniform sampler2D face, cracks;
-    uniform float damage, printed;
+    uniform float damage, printed, film;
     float lobe(vec3 n, vec3 light, float falloff) {
       return pow(max(0.,dot(n,normalize(light))),falloff);
     }
@@ -66,6 +66,21 @@ window.SugarToy = (() => {
       // Clear every mesh part in a through-hole. The live material
       // supplies its own colour, lighting, inclusions and changing silhouette.
       if(chip.r>.83)discard;
+      if(film>.5){
+        // Thin cellophane transmits the spheres underneath. Concentrate its
+        // reflections at grazing angles and along folds near the tied neck.
+        float edge=1.-clamp(N.z,0.,1.);
+        float fold=sin(19.*vPoint.x/(1.15-vPoint.y)+vPoint.y*1.2);
+        float fan=pow(abs(fold),12.)*smoothstep(.32,.82,vPoint.y);
+        float glint=.60*lobe(N,vec3(-.87,.28,.54),68.)
+          +.48*lobe(N,vec3(.81,.29,.47),84.)
+          +.46*lobe(N,vec3(-.27,-.93,.43),96.)+.30*fan;
+        float alpha=clamp(.056+.59*edge*edge+glint+.58*chip.g+.70*chip.b,0.,.97);
+        vec3 glass=mix(vColor.rgb,vec3(1.),min(1.,.29+glint+chip.b));
+        glass*=1.-.58*chip.g;
+        gl_FragColor=vec4(glass*alpha,alpha);
+        return;
+      }
       vec4 paint=texture2D(face,.5+.5*vPoint.xy);
       float body=1.-step(0.,vColor.w);
       float ao=abs(vColor.w);
@@ -127,6 +142,7 @@ window.SugarToy = (() => {
   function buildMesh(id) {
     if(meshes[id])return meshes[id];
     const parts = shapes(id), verts=[], indices=[];
+    let filmOffset;
     for(const m of parts) {
       m.rot=[m.rxAngle,m.ryAngle,m.rzAngle].flatMap(v=>[sin(v),cos(v)]);
       m.basis = [[1,0,0],[0,1,0],[0,0,1]].map(v=>rotate(v,m.rot));
@@ -136,7 +152,7 @@ window.SugarToy = (() => {
     function visibility(p,part) {
       let vis=1;
       for(const m of parts) {
-        if(m===part||m.ry<.04||m.ring) continue;
+        if(m===part||m.ry<.04||m.ring||m.film) continue;
         let x=p[0]-m.x,y=p[1]-m.y,z=p[2]-m.z;
         if(x*x+y*y+z*z>m.rr)continue;
         const [u,v,w]=m.basis;
@@ -156,6 +172,7 @@ window.SugarToy = (() => {
     }
     for(const m of parts) {
       const offset=verts.length/10;
+      if(m.film&&filmOffset===undefined)filmOffset=indices.length;
       const rows=m.detail??(m.body?68:m.ry<.085?10:m.ry<.24?20:26), cols=rows*2;
       const color=rgb(m.color);
       const sameMat = m.core||m.color===parts[0].color;
@@ -178,7 +195,7 @@ window.SugarToy = (() => {
           n=cross(sub(point(u+.001,v),point(u-.001,v)),sub(point(u,v+.001),point(u,v-.001)));
           const len=hypot(...n);n=n.map(x=>x/len);
         }
-        const vis=visibility(p,m);
+        const vis=m.film?1:visibility(p,m);
         verts.push(...p,...n,...color,m.body?-vis:((m.jaw?4:sameMat?2:0)+vis));
         if(i<rows) {
           const l=offset+i*cols+j, r=offset+i*cols+(j+1)%cols;
@@ -199,7 +216,7 @@ window.SugarToy = (() => {
     function inside(x,y) {
       return abs(x)<1.25&&map[Math.floor((y+.90)*64)*size+Math.floor((x+1.25)*64)]===1;
     }
-    return meshes[id]={vertices,indices:new Uint16Array(indices),inside};
+    return meshes[id]={vertices,indices:new Uint16Array(indices),inside,solid:filmOffset??indices.length};
   }
 
   function surface(size) {
@@ -220,7 +237,7 @@ window.SugarToy = (() => {
     gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
     const un = {};
-    for(const key of ['face','cracks','centerTint','waxTint','touch1','touch2','pose','stretch','damage','printed','honking'])
+    for(const key of ['face','cracks','centerTint','waxTint','touch1','touch2','pose','stretch','damage','printed','honking','film'])
       un[key]=gl.getUniformLocation(prog,key);
     const tex=[];
     function upload(i,img) {
@@ -270,7 +287,15 @@ window.SugarToy = (() => {
       gl.uniform1f(un.honking,honking);
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      gl.drawElements(gl.TRIANGLES,model.indices.length,gl.UNSIGNED_SHORT,0);
+      gl.uniform1f(un.film,0);
+      gl.drawElements(gl.TRIANGLES,model.solid,gl.UNSIGNED_SHORT,0);
+      if(model.solid<model.indices.length){
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+        gl.uniform1f(un.film,1);
+        gl.drawElements(gl.TRIANGLES,model.indices.length-model.solid,gl.UNSIGNED_SHORT,2*model.solid);
+        gl.disable(gl.BLEND);
+      }
     }
     return {choose,draw};
   }

@@ -6,6 +6,11 @@ window.Slime=(()=>{
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
   const color=s=>s.slice(1).match(/../g).map(x=>parseInt(x,16));
   const blend=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+  const spectrum=['#ff497d','#ff9252','#ffe24c','#7fed85','#43dbf3','#708aff','#c064fa'].map(color);
+  const rainbow=Array.from({length:256},(_,i)=>{
+    const p=i/255*(spectrum.length-1),lo=Math.floor(p);
+    return blend(spectrum[lo],spectrum[Math.ceil(p)],p-lo);
+  });
   const N=150, size=N*N, rad=.232;
   const eighth=x=>{x*=x;x*=x;return x*x;};
   const grid=()=>new Float32Array(size);
@@ -20,6 +25,8 @@ window.Slime=(()=>{
       this.jam=liquid?color(liquid[0]):blend(color(item.chip),[245,159,221],.27);
       this.deep=liquid?color(liquid[1]):color(item.chip);
       this.liquid=!!liquid;
+      this.rainbow=!!item.rainbow;
+      this.pearls=item.pearls;
       this.field=grid(); this.ink=grid(); this.height=grid();this.broad=grid();
       this.normalX=grid();this.normalY=grid();
       this.buckets=new Int32Array(bins*bins);
@@ -34,8 +41,19 @@ window.Slime=(()=>{
         x+=(Math.random()-.5)*.012; y+=(Math.random()-.5)*.012;
         const u=x+.16*Math.sin(5*y+1.8*x),v=y+.23*Math.sin(x*5-y);
         const spiral=Math.cos(Math.hypot(u,v)*12-2*Math.atan2(v,u)+2.5*y);
-        const lava=clamp((spiral+.25)*1.04,0,1);
-        this.beads.push({x,y:y+cy,ink:lava,press:0,width:1,seed:Math.random(),spin:Math.random()*6.28});
+        // Pigment and the soft mounds beneath the round pieces are carried
+        // by the beads themselves, so both stretch and fold with the gel.
+        let ink=clamp((spiral+.25)*1.04,0,1),bump=0;
+        if(this.rainbow)ink=clamp(.5+.32*x-.62*y+.052*Math.sin(x*5+y*3),0,1);
+        if(this.pearls&&inside){
+          let d=Infinity;
+          for(const pearl of this.pearls){
+            d=Math.min(d,((x/.92-pearl.x)**2+(y/.92+cy-pearl.y)**2)/(pearl.r**2));
+          }
+          bump=Math.exp(-d*1.54);
+          if(!this.rainbow)ink=.84-.7*bump;
+        }
+        this.beads.push({x,y:y+cy,ink,bump,press:0,width:1,seed:Math.random(),spin:Math.random()*6.28});
       }
       this.links=[];
       this.next=new Int32Array(this.beads.length);
@@ -227,7 +245,7 @@ window.Slime=(()=>{
             const v=1-a-(i-x)*(i-x)*inv;
             if(v<=0)continue;
             const w=v*v*v*scale;
-            z[k]+=w;pig[k]+=b.ink*w;h[k]+=b.press*w;
+            z[k]+=w;pig[k]+=b.ink*w;h[k]+=(b.press-b.bump)*w;
           }
         }
       }
@@ -262,7 +280,7 @@ window.Slime=(()=>{
       this.surface();
       const w=this.canvas.width, data=this.buffer.data;
       const z=this.field,pig=this.ink, nx=this.normalX,ny=this.normalY;
-      const milk=this.milk,jam=this.jam,deep=this.deep;
+      const milk=this.milk;
       data.fill(0);
       const scale=N/w;
       for(let j=0;j<w;j++){
@@ -280,7 +298,9 @@ window.Slime=(()=>{
           const dye=pig[k]*a+pig[k+1]*b+pig[k+N]*c+pig[k+N+1]*d;
           let syrup=clamp((dye-.16)*1.55,0,1);
           syrup=syrup*syrup*(3-2*syrup);
-          const tint=(.17+.83*syrup)*(this.liquid?1:.79);
+          const tint=this.rainbow?.93:(.17+.83*syrup)*(this.liquid?1:.79);
+          const jam=this.rainbow?rainbow[clamp(Math.round(255*dye),0,255)]:this.jam;
+          const deep=this.rainbow?jam:this.deep;
           const front=.65*nz-.39*ax-.645*ay;
           const warmth=clamp((1-front)*.49+.12*y/N,0,.84);
           const body=clamp(depth*1.2,0,1);

@@ -1,6 +1,6 @@
 'use strict';
-// Each independent opening feeds one connected stream. Its thickness and
-// highlights travel down the strand, even when the player lets go.
+// One squeeze releases a finite portion. Once it pinches off, its tail falls
+// into the same puddle as the leading edge and the last ripple subsides.
 window.Syrup=(()=>{
   const tau=2*Math.PI, steps=28;
   const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
@@ -35,7 +35,7 @@ window.Syrup=(()=>{
     // Ripples originate at the foot of the stream and fade into the pool.
     for(let k=0;k<2;k++){
       const v=(t*1.22+k*.5)%1;
-      ctx.globalAlpha=(1-v)*.72;
+      ctx.globalAlpha*=(1-v)*.72;
       ctx.lineWidth=.007;ctx.strokeStyle='#fffdf1';
       ctx.beginPath();ctx.ellipse(x-cx,-.007,w*(.15+.81*v),h*(.105+.61*v),0,.33,2.69);ctx.stroke();
     }
@@ -66,33 +66,47 @@ window.Syrup=(()=>{
   function pour(ctx,s,room,dt,palette,limit) {
     const [color,dark,light]=palette;
     const {age,phase,force}=s;
-    const start=ease(age/.16);
+    const start=ease(age/.14);
     const full=Math.max(.018,room);
-    // The leading rounded bead accelerates until it meets the base. It
-    // spreads into a puddle while the neck continues to feed the same spot.
-    const reach=.025+.56*age+.92*age*age;
-    const h=s.wet?full:Math.min(full,reach);
+    const reach=.025+.56*age+1.32*age*age;
+    const end=s.wet?full:Math.min(full,reach);
     if(reach>=full||s.wet)s.wet+=dt;
+    const fall=Math.max(0,s.tail-.31);
+    const gap=fall*(.68+3.85*fall);
+    const h=Math.max(0,end-gap);
+    if(h<.002||s.done){
+      s.done+=dt;
+      ctx.save();
+      ctx.globalAlpha=1-ease((s.done-.15)/.49);
+      pool(ctx,s.impact??s.x,full,s.wet,force,palette,limit,phase);
+      ctx.restore();
+      return;
+    }
     const wet=ease(s.wet/.25);
-    const dy=h/steps, base=(.049+.024*force)*s.dose*start;
+    const dy=h/steps, base=(.045+.023*force)*s.dose*start;
     const x=s.xs,r=s.rs;
     const travel=s.clock;
-    const swing=clamp(s.lag-s.x,-.48*h,.48*h);
+    const swing=clamp(s.lag-s.x,-.48*end,.48*end);
     for(let i=0;i<=steps;i++){
-      const y=i*dy,v=i/steps;
+      const y=gap+i*dy,v=y/end;
       const delay=y/(.84+.36*y);
       const turn=phase+tau*(travel-delay)*1.16;
       const swell=.95+.10*Math.sin(turn)+.23*Math.pow(.5+.5*Math.sin(turn-1.5),5);
       const pulse=1+.055*Math.sin(phase+travel*4.7-y*4);
       const neck=.93/Math.sqrt(1+1.95*y);
       const head=Math.exp(-y*y/.008);
-      const tip=Math.exp(-(h-y)*(h-y)/.007);
-      const foot=wet*Math.exp(-(h-y)/.027);
-      r[i]=base*(neck*swell+head*.72*pulse+tip*(.88-.73*wet)+.91*foot);
+      const tip=Math.exp(-(end-y)*(end-y)/.007);
+      const foot=wet*Math.exp(-(end-y)/.027);
+      const thickness=1-.97*ease((s.tail-(y-gap)*.43)/.32);
+      r[i]=base*(neck*swell+head*.72*pulse+tip*(.88-.73*wet)+.91*foot)*thickness;
       x[i]=s.x+swing*v*(1.6-.6*v)+Math.min(1,3*y)*(.018*Math.sin(v*3.3+phase+travel*1.5)+
         .009*Math.sin(turn*.5)+.038*v*Math.sin(phase));
     }
-    if(s.wet)pool(ctx,x[steps],full,s.wet,force,palette,limit,phase);
+    if(s.wet){
+      s.impact=x[steps];
+      pool(ctx,s.impact,full,s.wet,force,palette,limit,phase);
+    }
+    ctx.translate(0,gap);
     ctx.save();
     ctx.translate(.009,.012);ctx.globalAlpha=.21;
     band(ctx,x,r,dy,-1.04,1.04,dark,1-wet*.68);
@@ -122,8 +136,8 @@ window.Syrup=(()=>{
     // The highlights advect downwards without cutting the column into drops.
     for(let k=0;k<4;k++){
       const t=(travel+phase/tau+k*.53)%2.12;
-      const y=.86*t+.28*t*t;
-      if(y>=h)continue;
+      const y=.86*t+.28*t*t-gap;
+      if(y<0||y>=h)continue;
       const u=y/dy,i=Math.floor(u),frac=u-i;
       const a=x[i]+(x[i+1]-x[i])*frac,w=r[i]+(r[i+1]-r[i])*frac;
       const slope=Math.atan2(x[i+1]-x[i],dy);
@@ -162,14 +176,18 @@ window.Syrup=(()=>{
       }
     }
     spill(x,y,amount,clay){
-      let near=this.streams.find(s=>Math.hypot(x-s.ox,y-s.oy)<.43||Math.abs(x-s.x)<.175);
-      if(!near&&this.streams.length<3){
-        near={x,lag:x,age:0,clock:0,phase:Math.random()*tau,force:0,wet:0,
-          dose:clamp(amount,.88,1.13),xs:new Float32Array(steps+1),rs:new Float32Array(steps+1)};
-        this.bind(near,clay,x,y);
-        this.streams.push(near);
+      const live=this.streams.find(s=>s.tail<.18&&Math.hypot(x-s.ox,y-s.oy)<.31);
+      if(live){
+        live.tail=0;live.released=false;live.age=Math.min(live.age,.44);
+        return live;
       }
-      if(near)near.force=Math.max(near.force,.42);
+      const s={x,lag:x,age:0,clock:0,phase:Math.random()*tau,force:.42,wet:0,
+        released:false,tail:0,done:0,dose:clamp(amount,.78,1.12),
+        xs:new Float32Array(steps+1),rs:new Float32Array(steps+1)};
+      this.bind(s,clay,x,y);
+      this.streams.push(s);
+      if(this.streams.length>4)this.streams.shift();
+      return s;
     }
     draw(ctx,dt,{transform,cy,zoom,exposed,pressure,floor,limit,slow}){
       if(!this.active)return;
@@ -179,16 +197,22 @@ window.Syrup=(()=>{
         for(const pin of s.pins){dx+=pin.b.x-pin.x;dy+=pin.b.y-pin.y;}
         const mobility=ease((exposed-.28)/.65)/s.pins.length;
         const px=s.ox+dx*mobility, py=cy-s.oy-dy*mobility;
-        s.x=clamp(a*px+c*py+tx*2.68/zoom,-limit+.045,limit-.045);
-        const y=Math.max(floor+.06,cy-b*px-d*py-ty*2.68/zoom);
+        if(s.tail<.31){
+          s.x=clamp(a*px+c*py+tx*2.68/zoom,-limit+.045,limit-.045);
+          s.y=Math.max(floor+.06,cy-b*px-d*py-ty*2.68/zoom);
+        }
+        const y=s.y;
         s.lag+=(s.x-s.lag)*(1-Math.exp(-dt*6.8));
-        s.force+=(pressure-s.force)*(1-Math.exp(-dt*(pressure>s.force?8:3.2)));
+        const force=s.released||s.tail>0?0:pressure;
+        s.force+=(force-s.force)*(1-Math.exp(-dt*(force>s.force?8:4.2)));
         s.clock+=dt*(slow?.37:.74)*(1+.53*s.force);
         s.age+=dt*(.86+.29*s.force);
+        if(s.age>1.12||(s.released&&s.age>.29))s.tail+=dt;
         ctx.save();ctx.translate(0,y);ctx.scale(1,-1);
         pour(ctx,s,y-floor,dt,this.palette,limit);
         ctx.restore();
       }
+      this.streams=this.streams.filter(s=>s.done<.65);
     }
   };
 })();

@@ -10,7 +10,8 @@
   const randPick=a=>a[Math.floor(Math.random()*a.length)];
   const groups=$('#groups'), shelf=$('#shelf');
   // Display order is independent of the IDs used by models and saved artwork.
-  const categories=[['果蔬摊',5],['小吃铺',10],['杂货店',15],['甜品店',20],['海洋馆',25],['萌宠屋',0]];
+  const categories=[['果蔬摊',5],['小吃铺',10],['杂货店',15],['球球屋',30],
+    ['老街摊',35],['甜品店',20],['海洋馆',25],['萌宠屋',0]];
   const berry=['草莓','#ff3562','#ae1647','#ffadc0'];
   const liquids={
     '大白鹅':['蜂蜜','#ffa514','#ce520e','#fff275'],
@@ -350,8 +351,7 @@
       // One sustained press widens its own opening, even while neighbouring
       // wax chips are still breaking. It never spawns a shower of new drips.
       const source=shell.exposed(x,y)?{x,y}:hole;
-      syrup.spill(source.x,source.y,rnd(.95,1.08),clay);
-      p.outlet=true;
+      p.outlet=syrup.spill(source.x,source.y,rnd(.95,1.08),clay);
       if(shell.remaining)sfx.squish(.58,hole.x);
     }
     if(!shell.remaining){
@@ -373,7 +373,7 @@
     p.soft=true;
     clay.grab(p);
     if(shell.remaining&&syrup&&!p.outlet){
-      syrup.spill(p.ox,p.oy,1,clay);p.outlet=true;
+      p.outlet=syrup.spill(p.ox,p.oy,.86,clay);
     }
     p.finger.grip=[p.ox,p.oy,0,0];
     p.lastStretch=now;p.lastX=p.x;p.lastY=p.y;
@@ -398,7 +398,7 @@
       pivot=Math.hypot(a.x-b.x,a.y-b.y);
       angle=Math.atan2(a.y-b.y,a.x-b.x);
     }
-    finger.dent=[pt.x,pt.y,.12,10];
+    finger.dent=[pt.x,pt.y,.12,flavors[id].pearls?21:10];
     finger.force.value=.12;finger.force.v=3.7;
     if(shell.exposed(pt.x,pt.y))grip(p,now);else etch(p,1);
     if(pointers.size===1)honk(pt.x,now);
@@ -408,6 +408,7 @@
   function end(key,cancel=false) {
     const p=pointers.get(key);
     if(!p)return;
+    if(p.outlet)p.outlet.released=true;
     if(p.soft&&clay){
       // A fast flick can finish between two animation frames.
       const holding=[...pointers.values()].filter(f=>f.soft);
@@ -569,7 +570,7 @@
     // As more wax falls away, its compression has less influence on the gel.
     // It reaches zero before the last chip so there is no final change of pose.
     const support=Math.max(0,1-layerCounts[2]/shell.total*1.08);
-    const q=tick(squash,Math.max(...force),dt)*support, pp=tick(pinch,pin,dt)*support;
+    const q=tick(squash,Math.max(...force),dt)*support*(flavors[id].pearls?.54:1), pp=tick(pinch,pin,dt)*support;
     let scale=zoom;
     if(popAt&&now-popAt<400&&!reduced) {
       const t=(now-popAt)/1000;
