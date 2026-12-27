@@ -4,17 +4,17 @@
 window.Bundles=(()=>{
   const tau=Math.PI*2;
   const rows=[
-    [-.486,[-.576,-.196,.212,.576]],
-    [-.166,[-.74,-.371,.015,.387,.743]],
-    [.153,[-.585,-.2,.185,.565]],
-    [.444,[-.391,.004,.392]],
-    [.661,[-.185,.19]]
+    [-.516,[-.576,-.196,.212,.576]],
+    [-.19,[-.74,-.371,.015,.387,.743]],
+    [.112,[-.585,-.2,.185,.565]],
+    [.397,[-.391,.004,.392]],
+    [.666,[-.196,.199]]
   ];
   const pieces=[];
   for(const [y,xs] of rows)for(const x of xs){
     const k=pieces.length;
-    pieces.push({x:x+.012*Math.sin(k*8),y:y+.027*Math.sin(k*5.2),
-      r:.207+.012*Math.cos(1.8*k)-(k>=16?.022:0),
+    pieces.push({x:x+.012*Math.sin(k*8),y:y+.016*Math.sin(k*5.2),
+      r:.201+.01*Math.cos(1.8*k)-(k>=16?.015:0),
       z:.19+.054*Math.cos(k*3)-.205*x*x-.20*y*y});
   }
   const palettes=[
@@ -22,19 +22,26 @@ window.Bundles=(()=>{
     ['#fff3cb','#fffaf1','#ffe8ad','#fff8e4','#ffecb7','#fff9e5'],
     ['#ff637e','#ffac30','#ffdf42','#5fe4a8','#40c9ff','#b588fc','#ff89d1']
   ];
+  // Each rainbow sweet keeps its own hue when the shell comes off.
+  const candyCores=['#ff9ca8','#ffbf78','#ffe972','#8ff4bd','#82e2ff','#cfabff','#ffa5e2'];
+  const candyChips=['#cf2c58','#d6721b','#d29e0f','#1da970','#1994ce','#8d51d6','#da4aa2'];
   function pouch(index,name,shell,core,chip,tint,tie){
     const berry=index===0,rice=index===1;
+    const colors=palettes[index];
+    const pearls=pieces.map((position,k)=>{
+      const t=index===2?(k*3+Math.floor(k/5))%colors.length:(k*5+Math.floor(k/4))%colors.length;
+      return {...position,color:colors[t],
+        core:berry?'#9486f6':rice?'#ffe8a6':candyCores[t],
+        chip:berry?'#393b96':rice?'#dc992d':candyChips[t]};
+    });
     return {
       name,shell,core,chip,tint,sound:berry?'fruit':'candy',
-      pearls:pieces,rainbow:index===2,
+      pearls,rainbow:index===2,
       build(p){
         // A slightly inset row behind the visible balls closes the interstices.
         p(0,.004,-.217,.83,.688,.21,chip,{power:.74,taper:.20,detail:24});
-        for(const [k,{x,y,z,r}] of pieces.entries()){
-          const colors=palettes[index];
-          const tintIndex=index===2?(k*3+Math.floor(k/5))%7:(k*5+Math.floor(k/4))%colors.length;
-          p(x,y,z,r,r*.986,r,colors[tintIndex],
-            {body:true,detail:20,core:true});
+        for(const {x,y,z,r,color} of pearls){
+          p(x,y,z,r,r*.986,r,color,{body:true,detail:20,core:true});
         }
         // Fluted cellophane gathers into the ribbon. The front is rendered
         // last in a separate translucent pass so all the balls stay distinct.
@@ -45,20 +52,20 @@ window.Bundles=(()=>{
         p(0,.799,.015,.282,.173,.2,tint,{detail:16});
         const ribbon=berry?'#305390':rice?'#da6718':'#a72b67';
         for(const k of [-1,1]){
-          p(k*.12,.748,.368,.082,.219,.054,ribbon,{power:.48,rzAngle:k*.53,detail:13});
-          p(k*.117,.755,.396,.076,.208,.051,tie,{power:.46,rzAngle:k*.53,detail:13});
-          p(k*.214,.905,.337,.205,.136,.091,tie,
+          p(k*.109,.876,.368,.078,.154,.054,ribbon,{power:.48,rzAngle:k*.6,detail:13});
+          p(k*.106,.883,.396,.072,.147,.051,tie,{power:.46,rzAngle:k*.6,detail:13});
+          p(k*.214,.964,.337,.205,.136,.091,tie,
             {power:.68,taper:k*.09,rzAngle:k*.25,detail:22});
-          p(k*.224,.894,.4,.139,.065,.041,ribbon,{rzAngle:k*.25,detail:14});
-          p(k*.232,.938,.415,.148,.043,.033,tie,{rzAngle:k*.22,detail:14});
+          p(k*.224,.953,.4,.139,.065,.041,ribbon,{rzAngle:k*.25,detail:14});
+          p(k*.232,.997,.415,.148,.043,.033,tie,{rzAngle:k*.22,detail:14});
         }
-        p(0,.878,.476,.121,.112,.084,tie,{power:.66,detail:22});
-        p(-.036,.914,.547,.033,.012,.012,'#fff9c4',{rzAngle:.4,detail:8});
+        p(0,.937,.476,.121,.112,.084,tie,{power:.66,detail:22});
+        p(-.036,.973,.547,.033,.012,.012,'#fff9c4',{rzAngle:.4,detail:8});
         p(0,.055,0,.953,.826,.587,tint,{film:true,taper:.24,power:.68,detail:56});
       },
       paint(ctx,oval){
         // Inward dimples and five little sepals distinguish each blueberry.
-        for(const [i,{x,y,r}] of pieces.entries()){
+        for(const [i,{x,y,r}] of pearls.entries()){
           const a=i*2.41+.76;
           const u=x+Math.cos(a)*r*.41,v=-y-Math.sin(a)*r*.39;
           if(berry){

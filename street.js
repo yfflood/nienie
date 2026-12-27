@@ -30,16 +30,23 @@ window.Street = (() => {
   }
 
   // One continuous bamboo skewer, four glazed hawthorns and toasted sesame.
+  const skewerTilt=-.762, heightOnStick=i=>i*.565-.69;
+  const hawthorns=[.319,.327,.314,.304].map((r,i)=>{
+    const y=heightOnStick(i);
+    return {x:-y*sin(skewerTilt),y:.24+y*cos(skewerTilt),r,z:0,
+      color:i%2?'#ee1124':'#fb2530',core:'#ff9a74',chip:'#bf172c'};
+  });
   const skewer={
     name:'糖葫芦',shell:'#f4243e',chip:'#c41224',core:'#ffcdad',tint:'#ffdbd7',sound:'fruit',
+    pearls:hawthorns,
     build(p){
-      const piece=tilted(p,-.762);
+      const piece=tilted(p,skewerTilt);
       piece(0,-.151,-.022,.033,1.214,.032,'#d99348',{power:.351,detail:18});
       piece(0,-1.163,.001,.012,.191,.011,'#ffe69a',{power:.474,detail:10});
-      for(let i=0;i<4;i++){
-        const y=i*.565-.69,r=[.319,.327,.314,.304][i];
-        piece(0,y,0,r,r*.989,r,i%2?'#ee1124':'#fb2530',{body:true,detail:35});
-        if(i<3)piece(.003,y+.283,0,.182,.071,.183,'#ef5c0c',{detail:18});
+      for(const [i,fruit] of hawthorns.entries()){
+        const y=heightOnStick(i),{r}=fruit;
+        p(fruit.x,fruit.y,fruit.z,r,r*.989,r,fruit.color,{body:true,detail:35,rzAngle:skewerTilt});
+        if(i<hawthorns.length-1)piece(.003,y+.283,0,.182,.071,.183,'#ef5c0c',{detail:18});
         for(let j=0;j<8;j++){
           const a=(i*.89+j*2.397), v=(j%3)*.163+.429;
           const x=sin(a)*v,b=cos(a)*v;
@@ -51,9 +58,9 @@ window.Street = (() => {
       piece(0,1.297,0,.04,.034,.04,'#be6636',{detail:10});
     },
     paint(ctx,oval,path){
-      ctx.translate(0,-.24);ctx.rotate(.762);
-      for(let i=0;i<4;i++){
-        ctx.save();ctx.translate(0,.69-i*.565);
+      ctx.translate(0,-.24);ctx.rotate(-skewerTilt);
+      for(let i=0;i<hawthorns.length;i++){
+        ctx.save();ctx.translate(0,-heightOnStick(i));
         path('M-.237 .122Q-.297 .013 -.226 -.12','#fff0c6',.021);
         oval(-.238,.078,.022,.055,'#fffaf2',-.12);
         oval(-.202,-.153,.017,.016,'#fff3dd');

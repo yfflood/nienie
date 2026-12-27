@@ -26,7 +26,7 @@ window.Slime=(()=>{
       this.deep=liquid?color(liquid[1]):color(item.chip);
       this.liquid=!!liquid;
       this.rainbow=!!item.rainbow;
-      this.pearls=item.pearls;
+      this.swirl=item.swirl??0;
       this.field=grid(); this.ink=grid(); this.height=grid();this.broad=grid();
       this.normalX=grid();this.normalY=grid();
       this.buckets=new Int32Array(bins*bins);
@@ -40,20 +40,11 @@ window.Slime=(()=>{
         if(inside?!inside(x/.92,y/.92+cy):x*x+y*y>.79*.79)continue;
         x+=(Math.random()-.5)*.012; y+=(Math.random()-.5)*.012;
         const u=x+.16*Math.sin(5*y+1.8*x),v=y+.23*Math.sin(x*5-y);
-        const spiral=Math.cos(Math.hypot(u,v)*12-2*Math.atan2(v,u)+2.5*y);
-        // Pigment and the soft mounds beneath the round pieces are carried
-        // by the beads themselves, so both stretch and fold with the gel.
-        let ink=clamp((spiral+.25)*1.04,0,1),bump=0;
+        const spiral=Math.cos(Math.hypot(u,v)*12-2*Math.atan2(v,u)+2.5*y+this.swirl);
+        // Pigment travels with the particles as they stretch and fold.
+        let ink=clamp((spiral+.25)*1.04,0,1);
         if(this.rainbow)ink=clamp(.5+.32*x-.62*y+.052*Math.sin(x*5+y*3),0,1);
-        if(this.pearls&&inside){
-          let d=Infinity;
-          for(const pearl of this.pearls){
-            d=Math.min(d,((x/.92-pearl.x)**2+(y/.92+cy-pearl.y)**2)/(pearl.r**2));
-          }
-          bump=Math.exp(-d*1.54);
-          if(!this.rainbow)ink=.84-.7*bump;
-        }
-        this.beads.push({x,y:y+cy,ink,bump,press:0,width:1,seed:Math.random(),spin:Math.random()*6.28});
+        this.beads.push({x,y:y+cy,ink,press:0,width:1,seed:Math.random(),spin:Math.random()*6.28});
       }
       this.links=[];
       this.next=new Int32Array(this.beads.length);
@@ -99,10 +90,10 @@ window.Slime=(()=>{
         b.y=clamp(b.y,this.cy-this.yy,this.cy+this.yy);
       }
     }
-    resize(xMax,yMax,cssSize,ratio,holes=null) {
+    resize(xMax,yMax,cssSize,ratio,holes=null,minPixels=280) {
       this.xx=Math.max(.64,Math.min(xMax,this.half)-.104);
       this.yy=Math.max(.64,Math.min(yMax,this.half)-.104);
-      const w=clamp(Math.round(cssSize*ratio),280,520);
+      const w=clamp(Math.round(cssSize*ratio),minPixels,520);
       if(!this.buffer||this.canvas.width!==w||this.canvas.height!==w){
         this.canvas.width=this.canvas.height=w;
         this.buffer=this.ctx.createImageData(w,w);
@@ -245,7 +236,7 @@ window.Slime=(()=>{
             const v=1-a-(i-x)*(i-x)*inv;
             if(v<=0)continue;
             const w=v*v*v*scale;
-            z[k]+=w;pig[k]+=b.ink*w;h[k]+=(b.press-b.bump)*w;
+            z[k]+=w;pig[k]+=b.ink*w;h[k]+=b.press*w;
           }
         }
       }
