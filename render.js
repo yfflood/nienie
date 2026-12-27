@@ -6,9 +6,10 @@ window.SugarToy = (() => {
     precision highp float;
     attribute vec3 position, normal;
     attribute vec4 color;
-    uniform vec4 touch1, touch2, stretch, pose, ribbon;
+    uniform vec4 touch1, touch2, stretch, pose;
     uniform float honking;
     varying vec3 vPoint, vNormal;
+    varying vec2 vWaxPoint;
     varying vec4 vColor;
     vec3 dent(vec3 p, vec4 touch) {
       vec2 d = p.xy-touch.xy;
@@ -16,30 +17,20 @@ window.SugarToy = (() => {
       float w = influence * touch.z;
       return vec3(d * (-.46*w), -.32*w);
     }
-    vec3 deform(vec3 p) {
-      // Pull a short bridge of filling out over the still-solid shell. Its
-      // neck thins as the distance between the two rounded ends increases.
-      float span=length(ribbon.zw);
-      if(span>.001){
-        vec2 dir=ribbon.zw/span, side=vec2(-dir.y,dir.x);
-        float u=p.x;
-        float size=smoothstep(.005,.175,span);
-        float neck=.173/(1.+1.16*span);
-        float r=size*mix(neck,.35-.10*u,u*u);
-        vec2 center=ribbon.xy+dir*((u+.999)*.5*span+u*size*.173);
-        center.y-=.092*span*(1.-u*u);
-        return vec3(center+side*r*p.y,1.30+r*p.z+.03*(1.-u*u));
-      }
+    vec3 press(vec3 p) {
       if(color.w>4.){
         vec2 d=p.xy-vec2(-.388,.624);
         float theta=.316*honking;
         p.xy=vec2(-.388,.624)+mat2(cos(theta),sin(theta),-sin(theta),cos(theta))*d;
       }
-      vec3 q=p+dent(p,touch1)+dent(p,touch2);
+      return p+dent(p,touch1)+dent(p,touch2);
+    }
+    vec3 deform(vec3 p) {
+      vec3 q=press(p);
       float weight = .20 + .80 * smoothstep(-.9,.56,p.y);
       vec2 h=vec2(cos(stretch.w),sin(stretch.w));
       vec2 t=vec2(-h.y,h.x);
-      q.xy+=stretch.z*(t*dot(t,p.xy)*.36-h*dot(h,p.xy))*.87;
+      q.xy+=stretch.z*(t*dot(t,q.xy)*.36-h*dot(h,q.xy))*.87;
       q.xy+=stretch.xy*weight;
       q.x*=1.+.22*pose.x;
       q.y-=pose.x*(.24*(q.y+.74));
@@ -51,7 +42,8 @@ window.SugarToy = (() => {
       vec3 a=normalize(cross(normal,abs(normal.y)>.85?vec3(1.,0.,0.):vec3(0.,1.,0.)));
       vec3 b=cross(normal,a);
       vNormal=normalize(cross(deform(position+.004*a)-p,deform(position+.004*b)-p));
-      vPoint=length(ribbon.zw)>.001?vec3(position.xy*vec2(.48,.18)+vec2(0.,.55),1.):position;
+      vPoint=position;
+      vWaxPoint=press(position).xy;
       vColor=color;
       if(color.w>4.)vColor.w-=4.;
       gl_Position=vec4((p.xy-vec2(0.,.24)+pose.yz)*pose.w/1.34,-p.z*.48,1.);
@@ -59,33 +51,31 @@ window.SugarToy = (() => {
   const fragment = `
     precision highp float;
     varying vec3 vPoint, vNormal;
+    varying vec2 vWaxPoint;
     varying vec4 vColor;
     uniform vec3 centerTint, waxTint;
-    uniform sampler2D face, cracks, sprinkles;
+    uniform sampler2D face, cracks;
     uniform float damage, printed;
-    uniform vec4 ribbon;
     float lobe(vec3 n, vec3 light, float falloff) {
       return pow(max(0.,dot(n,normalize(light))),falloff);
     }
     void main() {
       vec3 N=normalize(vNormal);
-      vec2 st=(vPoint.xy+vec2(1.25,.9))*.4;
+      vec2 st=(vWaxPoint+vec2(1.25,.9))*.4;
       vec3 chip = texture2D(cracks,st).rgb*damage;
-      if(length(ribbon.zw)>.001)chip=vec3(1.,0.,0.);
+      // Clear every mesh part in a through-hole. The live material
+      // supplies its own colour, lighting, inclusions and changing silhouette.
+      if(chip.r>.83)discard;
       vec4 paint=texture2D(face,.5+.5*vPoint.xy);
       float body=1.-step(0.,vColor.w);
       float ao=abs(vColor.w);
       float mainMat=body+(1.-body)*step(1.5,vColor.w);
       ao=ao>1.5?ao-2.:ao;
       vec3 base = vColor.rgb;
-      vec4 sugar = texture2D(sprinkles,st);
       float peel1=smoothstep(.10,.28,chip.r), peel2=smoothstep(.46,.62,chip.r);
-      float open=smoothstep(.79,.96,chip.r);
-      vec3 center = mix(centerTint,sugar.rgb,sugar.a);
       vec3 wax1=mix(mix(base,waxTint,.46),vec3(1.,.74,.64),.34);
       vec3 wax2=mix(centerTint,vec3(1.,.58,.45),.51);
       base=mix(base,mix(wax1,wax2,peel2),peel1);
-      base=mix(base,center,open);
       float tilt=dot(N,normalize(vec3(-.47,.7,.56)));
       float rim = pow(1.-max(0.,N.z),2.);
       float front = smoothstep(-.8,.95,tilt);
@@ -101,7 +91,7 @@ window.SugarToy = (() => {
       // The face is a decal under the clear glaze.
       float decal = paint.a * body * step(0.,vPoint.z) * (1.-printed*peel1);
       col=mix(col,paint.rgb*(.78+.22*front),decal);
-      float gloss=(1.-.31*peel1-.28*peel2+.45*open)*ao*(1.-.94*decal);
+      float gloss=(1.-.31*peel1-.28*peel2)*ao*(1.-.94*decal);
       // Wide studio lights and narrow glints on the hard candy.
       float shine=.44*lobe(N, vec3(-.59,.84,.85),17.);
       shine+=.63*lobe(N,vec3(-.63,.88,.82),124.);
@@ -120,7 +110,7 @@ window.SugarToy = (() => {
       vec3 noise=fract(floor(st.xyx*1021.)*.1031);
       noise+=dot(noise,noise.yzx+33.33);
       float grain=fract((noise.x+noise.y)*noise.z);
-      col+=(grain-.5)*(.023+(peel1-open)*.065)*(1.-decal);
+      col+=(grain-.5)*(.023+peel1*.065)*(1.-decal);
       gl_FragColor=vec4(col,1.);
     }`;
 
@@ -215,18 +205,6 @@ window.SugarToy = (() => {
   function surface(size) {
     const c=document.createElement('canvas');c.width=c.height=size;return c.getContext('2d');
   }
-  function confetti() {
-    const s=surface(512);
-    const colors=['#ff718a','#ffbc36','#3dcba2','#b182f7','#fff'];
-    for(let j=0;j<180;j++) {
-      const x=Math.random()*512,y=Math.random()*512;
-      if(Math.abs(x-256)<134&&Math.abs(y-335)<44)continue;
-      s.save();s.translate(x,y);s.rotate(Math.random()*PI);
-      s.fillStyle=colors[j%5];
-      s.beginPath();s.ellipse(0,0,2.2,2.2+j%6,0,0,PI*2);s.fill();s.restore();
-    }
-    return s.canvas;
-  }
   function create(canvas) {
     const gl=canvas.getContext('webgl',{alpha:true,antialias:true,powerPreference:'low-power',preserveDrawingBuffer:false});
     if(!gl)return null;
@@ -242,7 +220,7 @@ window.SugarToy = (() => {
     gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
     const un = {};
-    for(const key of ['face','cracks','sprinkles','centerTint','waxTint','touch1','touch2','pose','stretch','damage','printed','ribbon','honking'])
+    for(const key of ['face','cracks','centerTint','waxTint','touch1','touch2','pose','stretch','damage','printed','honking'])
       un[key]=gl.getUniformLocation(prog,key);
     const tex=[];
     function upload(i,img) {
@@ -252,12 +230,12 @@ window.SugarToy = (() => {
         gl.bindTexture(gl.TEXTURE_2D,tex[i]);
         for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-        gl.uniform1i(un[['face','cracks','sprinkles'][i]],i);
+        gl.uniform1i(un[['face','cracks'][i]],i);
       }
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
     }
     const face=surface(768);
-    upload(1,surface(1).canvas);upload(2,confetti());
+    upload(1,surface(1).canvas);
     const attrs=[['position',3,0],['normal',3,12],['color',4,24]].map(([name,num,offset])=>
       [gl.getAttribLocation(prog,name),num,offset]);
     function bind(buffers) {
@@ -269,20 +247,6 @@ window.SugarToy = (() => {
       }
     }
     const mainBuffers=[gl.createBuffer(),gl.createBuffer()];
-    const extraBuffers=[gl.createBuffer(),gl.createBuffer()];
-    const sphere=[], strips=[];
-    for(let i=0;i<=48;i++)for(let j=0;j<32;j++){
-      const u=(i/48-.5)*PI, v=j*PI/16;
-      const p=[sin(u),cos(u)*cos(v),cos(u)*sin(v)];
-      sphere.push(...p,...p,1,1,1,3);
-      if(i<48){
-        const a=i*32+j,b=i*32+(j+1)%32;
-        strips.push(a,b,a+32,b,b+32,a+32);
-      }
-    }
-    bind(extraBuffers);
-    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(sphere),gl.STATIC_DRAW);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(strips),gl.STATIC_DRAW);
     bind(mainBuffers);
     let model, id, lastFace, lastMask;
     function choose(n) {
@@ -295,7 +259,7 @@ window.SugarToy = (() => {
       return model.inside;
     }
     const zero=[0,0,0,0];
-    function draw({expression='smile',mask=null,version=0,pose=[0,0,0,1],stretch=zero,one=zero,two=zero,grips=[zero,zero],honking=0}={}) {
+    function draw({expression='smile',mask=null,version=0,pose=[0,0,0,1],stretch=zero,one=zero,two=zero,honking=0}={}) {
       if(lastFace!==expression) {
         paintFace(face,id,expression);upload(0,face.canvas);lastFace=expression;
       }
@@ -303,20 +267,10 @@ window.SugarToy = (() => {
       gl.uniform1f(un.damage,mask?1:0);
       gl.uniform4fv(un.pose,pose);gl.uniform4fv(un.stretch,stretch);
       gl.uniform4fv(un.touch1,one);gl.uniform4fv(un.touch2,two);
-      gl.uniform4fv(un.ribbon,zero);
       gl.uniform1f(un.honking,honking);
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.drawElements(gl.TRIANGLES,model.indices.length,gl.UNSIGNED_SHORT,0);
-      if(grips.some(g=>hypot(g[2],g[3])>.012)) {
-        bind(extraBuffers);
-        for(const g of grips)if(hypot(g[2],g[3])>.012){
-          const startX=g[0]*(1+.22*pose[0]),startY=g[1]-.24*(g[1]+.74)*pose[0];
-          gl.uniform4f(un.ribbon,startX,startY,g[2],g[3]);
-          gl.drawElements(gl.TRIANGLES,strips.length,gl.UNSIGNED_SHORT,0);
-        }
-        bind(mainBuffers);
-      }
     }
     return {choose,draw};
   }

@@ -67,6 +67,7 @@ window.Slime=(()=>{
       }
     }
     relax() {
+      this.surfaceDirty=true;
       const v=this.beads, links=this.links;
       for(let i=0;i<links.length;i+=2){
         const a=v[links[i]],b=v[links[i+1]],dx=b.x-a.x,dy=b.y-a.y,r=dx*dx+dy*dy;
@@ -80,7 +81,7 @@ window.Slime=(()=>{
         b.y=clamp(b.y,this.cy-this.yy,this.cy+this.yy);
       }
     }
-    resize(xMax,yMax,cssSize,ratio) {
+    resize(xMax,yMax,cssSize,ratio,holes=null) {
       this.xx=Math.max(.64,Math.min(xMax,this.half)-.104);
       this.yy=Math.max(.64,Math.min(yMax,this.half)-.104);
       const w=clamp(Math.round(cssSize*ratio),280,520);
@@ -88,7 +89,7 @@ window.Slime=(()=>{
         this.canvas.width=this.canvas.height=w;
         this.buffer=this.ctx.createImageData(w,w);
       }
-      this.relax();this.draw();
+      this.relax();this.draw(holes);
     }
     hit(x,y) {return this.beads.some(b=>(x-b.x)**2+(y-b.y)**2<.042);}
     grab(p,light=false) {
@@ -257,9 +258,9 @@ window.Slime=(()=>{
         ny[k]=(h[k-2*N]-h[k+2*N])*s2;
       }
     }
-    draw(){
+    shade(){
       this.surface();
-      const ctx=this.ctx,w=this.canvas.width, data=this.buffer.data;
+      const w=this.canvas.width, data=this.buffer.data;
       const z=this.field,pig=this.ink, nx=this.normalX,ny=this.normalY;
       const milk=this.milk,jam=this.jam,deep=this.deep;
       data.fill(0);
@@ -301,6 +302,11 @@ window.Slime=(()=>{
           data[idx+3]=Math.min(1,(depth-.106)*22)*(238+16*body);
         }
       }
+      this.surfaceDirty=false;
+    }
+    draw(holes=null,grips=[]){
+      if(this.surfaceDirty)this.shade();
+      const ctx=this.ctx,w=this.canvas.width;
       ctx.putImageData(this.buffer,0,0);
       ctx.save();
       const unit=w/(this.half*2);
@@ -326,6 +332,50 @@ window.Slime=(()=>{
         }
         ctx.restore();
       }
+      ctx.restore();
+      if(holes)this.uncover(holes,grips,unit);
+    }
+    // Only the exposed area changes as chips come off. The same particles,
+    // highlights and pigment remain in the material from the first opening.
+    uncover(holes,grips,unit){
+      const ctx=this.ctx,mid=this.canvas.width/2;
+      const mask=new Path2D();
+      mask.addPath(holes,new DOMMatrix().translate(mid-1.25*unit,mid+(this.cy-1.6)*unit)
+        .scale(unit*2.5/768));
+      for(const [x,y,dx,dy] of grips){
+        const len=Math.hypot(dx,dy);
+        if(len<.012)continue;
+        // A strip of the actual moving filling can be lifted above the rim.
+        const r=.154*Math.min(1,len/.15), tip=.77*r, waist=r/(1+len*1.9);
+        const strand=new Path2D();
+        strand.moveTo(0,-r);
+        strand.bezierCurveTo(.26*len,-waist,.68*len,-waist,len,-tip);
+        strand.arc(len,0,tip,-Math.PI/2,Math.PI/2);
+        strand.bezierCurveTo(.68*len,waist,.26*len,waist,0,r);
+        strand.arc(0,0,r,Math.PI/2,1.5*Math.PI);
+        const axis=new DOMMatrix().translate(mid+x*unit,mid+(this.cy-y)*unit)
+          .rotate(Math.atan2(-dy,dx)*180/Math.PI).scale(unit);
+        mask.addPath(strand,axis);
+        // Shade the raised strand directly over the moving marbling.
+        ctx.save();
+        ctx.setTransform(axis);
+        ctx.globalCompositeOperation='source-atop';
+        ctx.globalAlpha=Math.min(1,len/.35);
+        const light=ctx.createLinearGradient(0,-r,0,r);
+        light.addColorStop(0,'#70213440');
+        light.addColorStop(.24,'#fff9e8a8');
+        light.addColorStop(.4,'#fff6e931');
+        light.addColorStop(.53,'#fff6e900');
+        light.addColorStop(.85,'#83203566');
+        light.addColorStop(1,'#fff2c180');
+        ctx.fillStyle=light;ctx.fill(strand);
+        ctx.fillStyle='#ffffffc9';
+        ctx.beginPath();ctx.ellipse(len,-.38*tip,.36*tip,.153*tip,0,0,Math.PI*2);
+        ctx.fill();ctx.restore();
+      }
+      ctx.save();
+      ctx.globalCompositeOperation='destination-in';
+      ctx.fillStyle='#fff';ctx.fill(mask);
       ctx.restore();
     }
   }
