@@ -222,7 +222,7 @@
   }
   function soften(){
     clearTimeout(blinkTimer);
-    clay=new Slime(slimeCanvas,hit,flavors[id],liquid?.slice(1),lift,zoom);
+    clay=new Slime(slimeCanvas,hit,flavors[id],liquid?.slice(1),lift,zoom,reduced);
     resizeClay();
     wrapper.classList.add('kneading');
     slimeCanvas.hidden=false;
@@ -410,7 +410,7 @@
     if(clay){
       // A fast flick can finish between two animation frames.
       if(!cancel)clay.move([...pointers.values()],.004);
-      clay.release();
+      if(pointers.size===1)clay.release();
     }
     pointers.delete(key);
     const f=p.finger;

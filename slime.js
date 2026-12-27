@@ -10,9 +10,10 @@ window.Slime=(()=>{
   const eighth=x=>{x*=x;x*=x;return x*x;};
   const grid=()=>new Float32Array(size);
   class Slime {
-    constructor(canvas,inside,item,liquid,lift,zoom) {
+    constructor(canvas,inside,item,liquid,lift,zoom,reduced=false) {
       this.canvas=canvas;
       this.ctx=canvas.getContext('2d');
+      this.reduced=reduced;
       this.cy=.24-lift;
       this.half=1.34/zoom;
       this.milk=blend(color(item.core),[255,249,240],.34);
@@ -39,6 +40,8 @@ window.Slime=(()=>{
       this.links=[];
       this.next=new Int32Array(this.beads.length);
       this.contacts(true);
+      this.held=false;
+      this.returning=false;
       this.settle=.24;
     }
     // Collisions prevent a pinch from flattening everything into one point.
@@ -67,8 +70,8 @@ window.Slime=(()=>{
       const v=this.beads, links=this.links;
       for(let i=0;i<links.length;i+=2){
         const a=v[links[i]],b=v[links[i+1]],dx=b.x-a.x,dy=b.y-a.y,r=dx*dx+dy*dy;
-        if(r<.105*.105||r>.285*.285)continue;
-        const f=.21*(1-.105/Math.sqrt(r));
+        if(r<.098*.098||r>.34*.34)continue;
+        const f=.29*(1-.098/Math.sqrt(r));
         a.x+=dx*f;a.y+=dy*f;b.x-=dx*f;b.y-=dy*f;
       }
       this.contacts();
@@ -91,8 +94,18 @@ window.Slime=(()=>{
     grab(p,light=false) {
       const {x,y}=p;
       p.clay={x,y,pressure:light?0:.8};
-      if(!light){
+      // Take a new reference only at the start of a gesture, including when
+      // catching a moving strand. A second finger shares the first one's grip.
+      if(!this.held){
+        this.held=true;
+        this.returning=false;
+        this.holdTime=0;
         this.contacts(true);
+        for(const b of this.beads){
+          b.fromX=b.x;b.fromY=b.y;b.fromPress=b.press;b.fromWidth=b.width;
+        }
+      }
+      if(!light){
         for(const b of this.beads){
           const d=(b.x-x)**2+(b.y-y)**2;
           if(d<.12)b.press=Math.min(1,b.press+.48*Math.exp(-d*27));
@@ -101,8 +114,49 @@ window.Slime=(()=>{
       this.settle=.28;
     }
     release(){
+      if(!this.held)return;
+      this.held=false;
+      // A quick stretch stores more elastic strain. Holding lets more of it
+      // become a permanent fold. Never pull back toward the original toy.
+      const recoil=.48-.17*clamp(this.holdTime/1.1,0,1);
+      for(const b of this.beads){
+        b.returnX=(b.fromX-b.x)*recoil;
+        b.returnY=(b.fromY-b.y)*recoil;
+        b.returnPress=(b.fromPress-b.press)*.78;
+        b.returnWidth=(b.fromWidth-b.width)*recoil;
+      }
       this.contacts(true);
-      this.settle=.32;
+      this.returning=true;
+      this.elapsed=0;
+      this.response=0;
+      this.settle=.64;
+    }
+    rebound(dt){
+      const t=this.elapsed+=dt;
+      // Closed-form damped spring. Apply only this frame's movement so local
+      // collision corrections survive, even at a low touch sampling rate.
+      const s=this.reduced?1-(1+25*t)*Math.exp(-25*t):
+        1-Math.exp(-10*t)*(Math.cos(17*t)+10/17*Math.sin(17*t));
+      const next=t>=.6?1:s, delta=next-this.response;
+      this.response=next;
+      for(const b of this.beads){
+        b.x+=b.returnX*delta;b.y+=b.returnY*delta;
+        b.press=clamp(b.press+b.returnPress*delta,0,1);
+        b.width=clamp(b.width+b.returnWidth*delta,.68,1);
+      }
+      if(t>=.6){this.returning=false;this.contacts(true);}
+    }
+    // Exchange motion through the material before contact resolution. A tug
+    // brings its neighbours along instead of combing out thin, loose threads.
+    spreadMotion(){
+      const links=this.links,v=this.beads;
+      for(let i=0;i<links.length;i+=2){
+        const a=v[links[i]],b=v[links[i+1]];
+        if((b.x-a.x)**2+(b.y-a.y)**2>.32**2)continue;
+        const dx=(b.mx-a.mx)*.127,dy=(b.my-a.my)*.127;
+        a.mx+=dx;a.my+=dy;b.mx-=dx;b.my-=dy;
+      }
+      for(const b of v){b.x+=b.mx;b.y+=b.my;}
     }
     move(hands,dt) {
       let steps=1,packing=0,active=false;
@@ -115,9 +169,11 @@ window.Slime=(()=>{
         if(h.pressure>0||Math.abs(h.dx)+Math.abs(h.dy)>.0001)active=true;
         steps=Math.max(steps,Math.ceil(Math.hypot(h.dx,h.dy)/.051));
       }
+      if(this.held)this.holdTime+=dt;
       if(active)this.settle=.32;
       else if(this.settle<=0)return false;
       else this.settle-=dt;
+      if(this.returning)this.rebound(dt);
       const count=Math.min(40,steps);
       if(hands.length===2){
         const a=hands[0].clay,b=hands[1].clay;
@@ -127,25 +183,29 @@ window.Slime=(()=>{
         packing=(Math.hypot(dx,dy)-Math.hypot(dx+a.dx-b.dx,dy+a.dy-b.dy))/count;
       }
       for(let i=0;i<count;i++){
+        if(active)for(const b of this.beads)b.mx=b.my=0;
         for(const p of hands){
           const h=p.clay, dx=h.dx/count, dy=h.dy/count;
           const squeeze=Math.min(h.pressure,dt*8/count);
           const drag=Math.min(1,Math.hypot(dx,dy)*14);
           if(drag+squeeze<.0001)continue;
+          const speed=Math.hypot(h.dx,h.dy)/Math.max(.012,dt);
+          const grip=1-.23*speed/(speed+2.5);
           for(const b of this.beads){
             const ex=b.x-h.x,ey=b.y-h.y,r2=ex*ex+ey*ey;
-            if(r2>.84)continue;
-            const weight=Math.exp(-r2*(hands.length>1?7.7:6.25));
-            const brush=Math.min(1,1.21*weight);
-            const push=.5*squeeze*weight*weight;
-            b.width=clamp(b.width-packing*weight*.63+(.14*squeeze+.009*drag)*weight,.64,1);
-            b.x+=dx*brush+ex*push;
-            b.y+=dy*brush+ey*push;
+            if(r2>1.14)continue;
+            const weight=Math.exp(-r2*(hands.length>1?5.8:4.55));
+            const brush=Math.min(1,1.13*weight)*grip;
+            const push=.28*squeeze*weight*weight;
+            b.width=clamp(b.width-packing*weight*.56+(.07*squeeze-.006*drag)*weight,.68,1);
+            b.mx+=dx*brush+ex*push;
+            b.my+=dy*brush+ey*push;
             b.press=clamp(b.press*(1-drag*weight*.42)+squeeze*weight**4,0,1);
             b.spin+=(dx*ey-dy*ex)*weight*11;
           }
           h.x+=dx;h.y+=dy;h.pressure-=squeeze;
         }
+        if(active)this.spreadMotion();
         this.relax();
       }
       return true;
@@ -187,7 +247,7 @@ window.Slime=(()=>{
           if(j>radius)sum-=wide[(j-radius-1)*N+i];
           if(j<0)continue;
           const k=j*N+i,d=z[k],t=sum/(radius*2+1);
-          h[k]=Math.sqrt(Math.max(0,d-.095))*.168+.205*t-.146*h[k]/Math.max(1,d);
+          h[k]=Math.sqrt(Math.max(0,d-.095))*.192+.242*t-.146*h[k]/Math.max(1,d);
           if(d>.01)pig[k]/=d;
         }
       }
