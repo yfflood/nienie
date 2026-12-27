@@ -84,12 +84,13 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
 #shelf {position:absolute;left:0;right:0;bottom:var(--low);display:flex;align-items:center;flex-direction:column-reverse;gap:var(--tab-gap);z-index:3;touch-action:none}
 #shelf button{touch-action:none}
 #choices {display:flex;justify-content:center;gap:clamp(9px,1.48vw,25px)}
-#groups {display:flex;align-items:center;width:min(88vw,calc(var(--pick) * 5.65));height:var(--tab-h);border-radius:40px;border:2.5px solid var(--ink);background:#fffdf1;box-shadow:0 2px 0 var(--ink),0 5px #4385a733}
-#groups button {flex:1;height:100%;border-radius:36px;font-size:clamp(.875rem,1.85vh,1.07rem);font-weight:850;letter-spacing:.06em;-webkit-text-stroke:.03em;position:relative}
+#groups {display:flex;align-items:center;width:min(93vw,calc(var(--pick) * 5.85));height:var(--tab-h);border-radius:40px;border:2.5px solid var(--ink);background:#fffdf1;box-shadow:0 2px 0 var(--ink),0 5px #4385a733}
+#groups button {flex:1;min-width:0;white-space:nowrap;height:100%;border-radius:36px;font-size:min(3.68vw,clamp(.875rem,1.85vh,1.07rem));font-weight:850;letter-spacing:.025em;-webkit-text-stroke:.03em;position:relative}
 #groups button[aria-pressed=true] {background:linear-gradient(#ffef79,#ffcf47);box-shadow:inset 0 -3px 0 #ffaf23,0 0 0 2.5px var(--ink)}
 #groups button:active {scale:.96}
 #groups button::before {content:'';position:absolute;inset:-6px 0}
-.flavor span {pointer-events:none}
+.flavor span {pointer-events:none;white-space:nowrap}
+.flavor.long span {font-size:min(calc(var(--pick) * .207),1.04rem)}
 .flavor .drop {position:absolute;width:27%;left:-6%;top:-8%;height:auto;filter:drop-shadow(0 1px 0 #8c371f66)}
 .flavor {
   position:relative;width:var(--pick);height:calc(var(--pick) * 1.1);
@@ -150,8 +151,9 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
   h1 {width:min(20vw,37vh)}
   #meter {width:31vw;max-width:238px}
   #choices {gap:1.6vw}
-  #groups {position:fixed;left:var(--sides);top:50%;translate:0 -50%;flex-direction:column;height:min(47vh,192px);width:min(17vw,93px);border-radius:21px}
-  #groups button {width:100%;border-radius:17px}
+  #groups {position:fixed;left:var(--sides);top:50%;translate:0 -50%;flex-direction:column;height:min(63vh,264px);width:min(17vw,93px);border-radius:21px}
+  #groups button {width:100%;height:auto;border-radius:17px}
+  #groups button::before {inset:0}
   .arena {bottom:calc(var(--low) + var(--pick) * 1.1 + 3vh)}
   .flavor span {display:none}
   .flavor img {width:114%;left:-7%;top:-9%}

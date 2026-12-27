@@ -10,7 +10,7 @@
   const randPick=a=>a[Math.floor(Math.random()*a.length)];
   const groups=$('#groups'), shelf=$('#shelf');
   // Display order is independent of the IDs used by models and saved artwork.
-  const categories=[['果蔬摊',5],['小吃铺',10],['杂货店',15],['萌宠屋',0]];
+  const categories=[['果蔬摊',5],['小吃铺',10],['杂货店',15],['甜品店',20],['海洋馆',25],['萌宠屋',0]];
   const berry=['草莓','#ff3562','#ae1647','#ffadc0'];
   const liquids={
     '大白鹅':['蜂蜜','#ffa514','#ce520e','#fff275'],
@@ -23,6 +23,7 @@
     '冰淇淋':['蓝莓','#786eff','#4536ae','#b4dcff'],
     '荷包蛋':['蛋黄','#ffac03','#ea5700','#fff974']
   };
+  const filling=item=>item.liquid||liquids[item.name];
   const tabs=categories.map(([name],k)=>{
     const b=document.createElement('button');
     b.textContent=name;b.setAttribute('aria-controls','choices');
@@ -62,10 +63,11 @@
   const tiles=flavors.map((f,i)=>{
     const button=document.createElement('button');
     button.className='flavor';button.style.setProperty('--tint',f.tint);
+    if(f.name.length>=4)button.classList.add('long');
     button.setAttribute('aria-label',f.name);
     button.innerHTML='<img src="mochi-'+i+'.webp" draggable="false" alt=""><span>'+f.name+'</span>';
-    if(liquids[f.name]){
-      const [name,color,dark]=liquids[f.name];
+    if(filling(f)){
+      const [name,color,dark]=filling(f);
       button.title=f.name+' · '+name+'流心';
       button.setAttribute('aria-description',name+'流心');
       const drop='M13 3C11 8 4 12 4 19a9 9 0 0 0 18 0C22 12 15 8 13 3Z';
@@ -162,7 +164,9 @@
   }
   let id=0, shell, hit, particles=[], frame=0, last=0, ratio, bounds;
   const slimeCanvas=$('#slime'), wrapper=$('.frame'), stage=$('#stage');
-  let clay=null,syrup=null,liquid=null,lastSpill=0;
+  let clay=null,syrup=null,liquid=null,baseY,sideLimit;
+  const identity=[1,0,0,1,0,0];
+  let gelPose=identity;
   let dirty=true, blinkTimer, blinkUntil=0, expression, finishAt=0, popAt=0;
   let pose, version=0, unit=1, originX, originY, zoom=1, lift=0;
   const pointers=new Map();
@@ -195,6 +199,8 @@
     pen.setTransform(ratio,0,0,ratio,0,0);
     unit=bounds.width/2.68*zoom;
     originX=bounds.left+bounds.width*.5;originY=bounds.top+bounds.height*.5+(.24-lift)*unit;
+    baseY=Math.max(-.98,(originY-stage.getBoundingClientRect().bottom+unit*.105)/unit);
+    sideLimit=Math.min(innerWidth/2,bounds.width/2)/unit-.045;
     resizeClay();
     dirty=true;request();
   }
@@ -212,6 +218,7 @@
     clearTimeout(blinkTimer);
     wrapper.classList.add('kneading');
     slimeCanvas.style.transform='';
+    gelPose=identity;
     toy.setAttribute('aria-label','揉一揉'+flavors[id].name+'的史莱姆');
     // A stationary finger that broke the last chip hasn't pulled the gel.
     // Keep any existing grips, and only start a new one on actual movement.
@@ -224,7 +231,7 @@
   $('.again').onclick=()=>choose(id,true);
   $('#roundup').onclick=()=>{
     if(!clay||shell.remaining)return;
-    pointers.clear();clay.make();resizeClay();sfx.unlock();sfx.squish(.9);
+    pointers.clear();clay.make();resizeClay();syrup?.rebind(clay);sfx.unlock();sfx.squish(.9);
     dirty=true;request();
   };
   const layerCounts=[0,0,0];
@@ -249,8 +256,8 @@
     pointers.clear();
     clay=null;slimeCanvas.hidden=true;slimeCanvas.style.transform='';wrapper.classList.remove('kneading');
     wrapper.style.setProperty('--toy-width',n===2?'104vw':n===4?'109vw':'116vw');
-    liquid=liquids[item.name];
-    syrup=liquid?new Syrup(liquid.slice(1)):null;lastSpill=-Infinity;
+    liquid=filling(item);
+    syrup=liquid?new Syrup(liquid.slice(1)):null;gelPose=identity;
     layerCounts.fill(0);
     particles=[];pen.clearRect(0,0,innerWidth,innerHeight);
     id=n;hit=renderer.choose(id);shell=new CandyShell(hit);
@@ -289,7 +296,10 @@
     pen.clearRect(0,0,innerWidth,innerHeight);
     if(syrup?.active){
       pen.save();pen.translate(originX,originY);pen.scale(unit,-unit);
-      syrup.draw(pen,dt,shell.remaining?pose[0]:0);pen.restore();
+      const pressure=Math.min(1,pointers.size*.68+(shell.remaining?Math.max(0,squash.value)*.62:0));
+      syrup.draw(pen,dt,{transform:gelPose,cy:.24-lift,zoom,
+        exposed:layerCounts[2]/shell.total,pressure,floor:baseY,limit:sideLimit,slow:reduced});
+      pen.restore();
     }
     particles=particles.filter(p=>{
       p.t+=dt;if(p.t>=p.life)return false;
@@ -336,9 +346,12 @@
     showProgress();
     const hole=chunks.find(q=>q.depth===3);
     if(hole&&!clay)revealFilling();
-    if(hole&&syrup&&now-lastSpill>420){
-      syrup.spill(hole.x,hole.y,rnd(.87,1.22));
-      lastSpill=now;
+    if(hole&&syrup&&!p.outlet){
+      // One sustained press widens its own opening, even while neighbouring
+      // wax chips are still breaking. It never spawns a shower of new drips.
+      const source=shell.exposed(x,y)?{x,y}:hole;
+      syrup.spill(source.x,source.y,rnd(.95,1.08),clay);
+      p.outlet=true;
       if(shell.remaining)sfx.squish(.58,hole.x);
     }
     if(!shell.remaining){
@@ -359,7 +372,9 @@
   function grip(p,now) {
     p.soft=true;
     clay.grab(p);
-    if(shell.remaining&&syrup&&now-lastSpill>350){syrup.spill(p.ox,p.oy,.88);lastSpill=now;}
+    if(shell.remaining&&syrup&&!p.outlet){
+      syrup.spill(p.ox,p.oy,1,clay);p.outlet=true;
+    }
     p.finger.grip=[p.ox,p.oy,0,0];
     p.lastStretch=now;p.lastX=p.x;p.lastY=p.y;
     if(now-finishAt>350||!finishAt)sfx.squish(.64,p.ox);
@@ -568,6 +583,7 @@
       expression=face;
       pose=[q,0,lift,scale];
       const transform=projection(q,pp,scale);
+      gelPose=transform;
       if(clay){
         const [a,b,c,d,tx,ty]=transform;
         slimeCanvas.style.transform=q||pp||scale!==zoom?

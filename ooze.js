@@ -1,150 +1,194 @@
 'use strict';
-// The syrup starts on the compressed surface. Once the neck breaks,
-// the falling bead keeps its world position even if the toy springs up.
-window.Syrup = (() => {
-  const sat = x => Math.max(0, Math.min(1, x));
-  const ease = x => { const t = sat(x); return t*t*(3-2*t); };
-  const floor = -1.04;
+// Each independent opening feeds one connected stream. Its thickness and
+// highlights travel down the strand, even when the player lets go.
+window.Syrup=(()=>{
+  const tau=2*Math.PI, steps=28;
+  const clamp=(x,l,h)=>Math.max(l,Math.min(h,x));
+  const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
+  function oval(ctx,x,y,rx,ry,fill,angle=0){
+    ctx.fillStyle=fill;ctx.beginPath();
+    ctx.ellipse(x,y,rx,ry,angle,0,tau);ctx.fill();
+  }
 
-  function glint(ctx, x, y, w, h, angle, tint, alpha) {
-    ctx.save();
-    ctx.globalAlpha *= alpha;
-    ctx.fillStyle = tint;
-    ctx.beginPath();
-    ctx.ellipse(x, y, w, h, angle, 0, Math.PI*2);
-    ctx.fill();
+  function pool(ctx,x,y,t,dose,palette,limit,phase){
+    const [color,dark,light]=palette;
+    const w=(.1+.13*ease(t/2)+.055*ease(t/5))*(.97+.09*dose)*ease(t/.21);
+    if(w<.002)return;
+    const h=.29*w, cx=clamp(x,-limit+w,limit-w);
+    ctx.save();ctx.translate(cx,y);
+    oval(ctx,0,.018,w*1.14,h*1.07,'#4d3a5a26');
+    const puddle=new Path2D();
+    for(let i=0;i<=48;i++){
+      const a=tau*i/48, f=1+.073*Math.sin(a*3+phase)+.043*Math.sin(5*a-t*1.8);
+      const px=Math.cos(a)*w*f,py=Math.sin(a)*h*f;
+      if(i===0)puddle.moveTo(px,py);else puddle.lineTo(px,py);
+    }
+    puddle.closePath();
+    const shine=ctx.createLinearGradient(0,-h,0,h);
+    shine.addColorStop(0,dark);shine.addColorStop(.26,color);shine.addColorStop(.66,light);
+    shine.addColorStop(.84,color);shine.addColorStop(1,dark);
+    ctx.fillStyle=shine;ctx.fill(puddle);
+    ctx.strokeStyle=dark+'a0';ctx.lineWidth=.006;ctx.stroke(puddle);
+    ctx.clip(puddle);
+    oval(ctx,-w*.64,-h*.35,w*.18,h*.18,'#ffffffd9',-.22);
+    oval(ctx,w*.71,h*.28,w*.097,h*.15,'#ffffffba',-.28);
+    // Ripples originate at the foot of the stream and fade into the pool.
+    for(let k=0;k<2;k++){
+      const v=(t*1.22+k*.5)%1;
+      ctx.globalAlpha=(1-v)*.72;
+      ctx.lineWidth=.007;ctx.strokeStyle='#fffdf1';
+      ctx.beginPath();ctx.ellipse(x-cx,-.007,w*(.15+.81*v),h*(.105+.61*v),0,.33,2.69);ctx.stroke();
+    }
     ctx.restore();
   }
 
-  // Coordinates here are in drop radii, positive down. Both halves taper
-  // to the same tangent, so the stretched neck stays smooth as it pinches.
-  function pour(ctx, palette, top, neck, bulb, split, end) {
-    const [color, dark, light] = palette;
-    const shape = new Path2D();
-    shape.moveTo(-top, 0);
-    shape.bezierCurveTo(-top, -top*.98, top, -top*.98, top, 0);
-    shape.bezierCurveTo(top, split*.45, neck, split*.28, neck, split);
-    const waist = split + (end-split)*.61;
-    shape.bezierCurveTo(neck, waist, bulb, waist, bulb, end);
-    shape.bezierCurveTo(bulb, end+bulb*1.33, -bulb, end+bulb*1.33, -bulb, end);
-    shape.bezierCurveTo(-bulb, waist, -neck, waist, -neck, split);
-    shape.bezierCurveTo(-neck, split*.28, -top, split*.45, -top, 0);
-    shape.closePath();
-    const width = Math.max(top, bulb);
-    const sheen = ctx.createLinearGradient(-width, 0, width, 0);
-    sheen.addColorStop(0, dark);
-    sheen.addColorStop(.16, color);
-    sheen.addColorStop(.32, light);
-    sheen.addColorStop(.53, color);
-    sheen.addColorStop(.91, dark);
-    sheen.addColorStop(1, color);
+  // Sample the same smooth curve for every band of reflected light. A band
+  // follows the liquid even if the outlet moves sideways while being pulled.
+  function band(ctx,x,r,dy,left,right,color,cap=0,tailCap=cap){
+    ctx.beginPath();ctx.moveTo(x[0]+r[0]*left,0);
+    for(let i=1;i<steps;i++){
+      const a=x[i]+r[i]*left,b=x[i+1]+r[i+1]*left;
+      ctx.quadraticCurveTo(a,i*dy,(a+b)*.5,(i+.5)*dy);
+    }
+    const tail=steps*dy, end=x[steps], b=r[steps];
+    ctx.lineTo(end+b*left,tail);
+    ctx.bezierCurveTo(end+b*left,tail+tailCap*b*1.32,end+b*right,tail+tailCap*b*1.32,end+b*right,tail);
+    for(let i=steps-1;i>0;i--){
+      const a=x[i]+r[i]*right,b=x[i-1]+r[i-1]*right;
+      ctx.quadraticCurveTo(a,i*dy,(a+b)*.5,(i-.5)*dy);
+    }
+    ctx.lineTo(x[0]+r[0]*right,0);
+    const head=r[0]*cap*1.22;
+    ctx.bezierCurveTo(x[0]+r[0]*right,-head,x[0]+r[0]*left,-head,x[0]+r[0]*left,0);
+    ctx.closePath();ctx.fillStyle=color;ctx.fill();
+  }
 
-    ctx.save();
-    ctx.translate(.075, .12);
-    ctx.globalAlpha *= .22;
-    ctx.fillStyle = dark;
-    ctx.fill(shape);
-    ctx.restore();
-    ctx.save();
-    ctx.globalAlpha *= .93;
-    ctx.fillStyle = sheen;
-    ctx.fill(shape);
-    ctx.clip(shape);
-    ctx.lineWidth = .095;
-    ctx.strokeStyle = dark;
-    ctx.stroke(shape);
-    if (top > .3) {
-      glint(ctx, -top*.37, -.38*top, .32*top, .104*top, -.43, 'white', .89);
-      glint(ctx, .13*top, -.53*top, .08*top, .07*top, 0, 'white', .7);
+  function pour(ctx,s,room,dt,palette,limit) {
+    const [color,dark,light]=palette;
+    const {age,phase,force}=s;
+    const start=ease(age/.16);
+    const full=Math.max(.018,room);
+    // The leading rounded bead accelerates until it meets the base. It
+    // spreads into a puddle while the neck continues to feed the same spot.
+    const reach=.025+.56*age+.92*age*age;
+    const h=s.wet?full:Math.min(full,reach);
+    if(reach>=full||s.wet)s.wet+=dt;
+    const wet=ease(s.wet/.25);
+    const dy=h/steps, base=(.049+.024*force)*s.dose*start;
+    const x=s.xs,r=s.rs;
+    const travel=s.clock;
+    const swing=clamp(s.lag-s.x,-.48*h,.48*h);
+    for(let i=0;i<=steps;i++){
+      const y=i*dy,v=i/steps;
+      const delay=y/(.84+.36*y);
+      const turn=phase+tau*(travel-delay)*1.16;
+      const swell=.95+.10*Math.sin(turn)+.23*Math.pow(.5+.5*Math.sin(turn-1.5),5);
+      const pulse=1+.055*Math.sin(phase+travel*4.7-y*4);
+      const neck=.93/Math.sqrt(1+1.95*y);
+      const head=Math.exp(-y*y/.008);
+      const tip=Math.exp(-(h-y)*(h-y)/.007);
+      const foot=wet*Math.exp(-(h-y)/.027);
+      r[i]=base*(neck*swell+head*.72*pulse+tip*(.88-.73*wet)+.91*foot);
+      x[i]=s.x+swing*v*(1.6-.6*v)+Math.min(1,3*y)*(.018*Math.sin(v*3.3+phase+travel*1.5)+
+        .009*Math.sin(turn*.5)+.038*v*Math.sin(phase));
     }
-    if (bulb > .3) {
-      glint(ctx, -.48*bulb, end-.12*bulb, .126*bulb, .33*bulb, .23, 'white', .9);
-      glint(ctx, -.52*bulb, end+.36*bulb, .085*bulb, .085*bulb, 0, 'white', .94);
-      glint(ctx, .23*bulb, end+.66*bulb, .38*bulb, .116*bulb, -.31, light, .78);
-    }
+    if(s.wet)pool(ctx,x[steps],full,s.wet,force,palette,limit,phase);
+    ctx.save();
+    ctx.translate(.009,.012);ctx.globalAlpha=.21;
+    band(ctx,x,r,dy,-1.04,1.04,dark,1-wet*.68);
     ctx.restore();
+    // A shaded lip and edge reflections give even the thin trailing part
+    // enough contrast against a filling of the same flavour.
+    ctx.save();
+    ctx.globalAlpha=.95;
+    band(ctx,x,r,dy,-1,1,dark,1,1-wet*.75);
+    band(ctx,x,r,dy,-.93,.85,color,.90,.90-wet*.61);
+    band(ctx,x,r,dy,-.81,.23,light+'65',.63);
+    band(ctx,x,r,dy,-.68,-.3,light+'99',.48);
+    band(ctx,x,r,dy,.6,.84,dark+'66',.36);
+    band(ctx,x,r,dy,.85,.93,light+'98',.22);
+    band(ctx,x,r,dy,-.66,-.51,'#ffffff85',.19);
+    ctx.restore();
+    const head=r[0];
+    oval(ctx,s.x-.28*head,-.45*head,head*.36,head*.14,'#fffef0ee',-.35);
+    oval(ctx,s.x+.25*head,-.49*head,head*.09,head*.09,'#ffffffd6');
+    if(wet>0){
+      const foot=r[steps];
+      ctx.save();ctx.globalAlpha=wet*.90;
+      oval(ctx,x[steps],h+.095*foot,foot*1.1,foot*.29,light);
+      oval(ctx,x[steps]+foot*.53,h+.052*foot,foot*.28,foot*.086,'#fff9e8');
+      ctx.restore();
+    }
+    // The highlights advect downwards without cutting the column into drops.
+    for(let k=0;k<4;k++){
+      const t=(travel+phase/tau+k*.53)%2.12;
+      const y=.86*t+.28*t*t;
+      if(y>=h)continue;
+      const u=y/dy,i=Math.floor(u),frac=u-i;
+      const a=x[i]+(x[i+1]-x[i])*frac,w=r[i]+(r[i+1]-r[i])*frac;
+      const slope=Math.atan2(x[i+1]-x[i],dy);
+      ctx.save();
+      ctx.globalAlpha=ease(y/.09)*ease((h-y)/.085);
+      oval(ctx,a-.41*w,y,.153*w,Math.min(.061,1.27*w),'#ffffffee',-slope);
+      oval(ctx,a+.36*w,y+.017,.107*w,.26*w,'#fff8cda8',-slope);
+      ctx.restore();
+    }
+    if(wet<1){
+      const rad=r[steps];
+      ctx.save();ctx.globalAlpha=1-wet;
+      oval(ctx,x[steps]-.38*rad,h+.14*rad,.17*rad,.39*rad,'#ffffffd9',.22);
+      ctx.restore();
+    }
   }
 
   return class Syrup {
-    constructor(palette) {
-      this.palette = palette;
-      this.streams = [];
+    constructor(palette){
+      this.palette=palette;
+      this.streams=[];
     }
-    get active() { return this.streams.length > 0; }
-
-    spill(x, y, amount = 1) {
-      if (y <= floor) return;
-      const dose = Math.max(.6, Math.min(1.3, amount));
-      const near = this.streams.find(s => !s.drop && Math.hypot(x-s.x, y-s.y) < .205);
-      if (near) {
-        near.target = Math.min(1.5, near.target + .15*dose);
-        near.pulse = 1;
-      } else if (this.streams.length < 5) {
-        this.streams.push({
-          x, y, amount:dose, target:dose, pulse:0, age:0,
-          tilt:(Math.random()-.5)*.22, duration:1.06+Math.random()*.35
-        });
+    get active(){return this.streams.length>0;}
+    // A small neighbourhood on the very same gel carries the source once
+    // the wax disappears. This keeps it attached while folding the filling.
+    bind(s,clay,x,y){
+      const near=[...clay.beads].sort((a,b)=>((a.x-x)**2+(a.y-y)**2)-((b.x-x)**2+(b.y-y)**2)).slice(0,4);
+      s.pins=near.map(b=>({b,x:b.x,y:b.y}));
+      s.ox=x;s.oy=y;
+    }
+    rebind(clay){
+      for(const [i,s] of this.streams.entries()){
+        const x=(i-(this.streams.length-1)*.5)*.45,y=clay.cy-.12;
+        this.bind(s,clay,x,y);
+        s.x=s.lag=x;
       }
     }
-
-    draw(ctx, dt, pose = 0) {
-      if (!this.active) return;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(-3, floor, 6, 4);
-      ctx.clip();
-      for (let i = this.streams.length - 1; i >= 0; i--) {
-        const s = this.streams[i];
-        s.age += dt;
-        s.amount += (s.target-s.amount)*(1-Math.exp(-dt*11));
-        s.pulse *= Math.exp(-dt*7);
-        const t = Math.min(1, s.age/s.duration);
-        const fall = Math.max(0, s.age-s.duration);
-        const x = s.x*(1+.22*pose), y = s.y-.24*(s.y+.74)*pose;
-        const room = Math.max(0, y-floor);
-        const r = Math.min(.48*room, (.057+.034*s.amount)*(1+.12*s.pulse));
-        const run = Math.min(.52*room, .238+.233*s.amount);
-        const length = run*(.035+.51*t+.455*t*t*t);
-        const slope = s.tilt + .032*Math.sin(4.8*t);
-        const pinch = ease((t-.66)/.34);
-        const bulb = .52+.33*ease(t*1.9);
-        if (r > .001 && fall < .54) {
-          const scale = r * ease(s.age/.115) * (1-ease(fall/.54));
-          if (scale > .0001) {
-            ctx.save();
-            ctx.transform(scale, 0, slope*scale, -scale, x, y);
-            const h = length/r;
-            const split = .57*h;
-            if (!fall) {
-              const neck = (.61-.25*t)*(1-pinch)+.036;
-              pour(ctx, this.palette, 1.12, neck, bulb, split, h);
-            } else {
-              // A small tongue of syrup retracts towards the hole.
-              const tail = split*(1-.8*ease(fall/.25));
-              pour(ctx, this.palette, 1.12, .06, .036, .86*tail, tail);
-            }
-            ctx.restore();
-          }
-        }
-        if (!fall) continue;
-        if (!s.drop) {
-          s.drop = {x:x+slope*length, y:y-length, r, slope, tail:.43*length};
-        }
-        const d = s.drop;
-        const dy = .69*fall+3.66*fall*fall;
-        const height = d.y-dy-floor;
-        if (height > 0 && d.r > .001) {
-          const a = d.r*ease(height/.145);
-          const tail = .6 + d.tail/d.r*(1-ease(fall/.19));
-          ctx.save();
-          ctx.transform(a, 0, d.slope*a, -a, d.x+d.slope*dy*.25, d.y-dy);
-          ctx.translate(0, -tail);
-          const round = ease(fall/.17);
-          pour(ctx, this.palette, .036+.52*round, .036+.714*round, bulb, tail*.47*round, tail);
-          ctx.restore();
-        } else if (fall >= .54) this.streams.splice(i, 1);
+    spill(x,y,amount,clay){
+      let near=this.streams.find(s=>Math.hypot(x-s.ox,y-s.oy)<.43||Math.abs(x-s.x)<.175);
+      if(!near&&this.streams.length<3){
+        near={x,lag:x,age:0,clock:0,phase:Math.random()*tau,force:0,wet:0,
+          dose:clamp(amount,.88,1.13),xs:new Float32Array(steps+1),rs:new Float32Array(steps+1)};
+        this.bind(near,clay,x,y);
+        this.streams.push(near);
       }
-      ctx.restore();
+      if(near)near.force=Math.max(near.force,.42);
+    }
+    draw(ctx,dt,{transform,cy,zoom,exposed,pressure,floor,limit,slow}){
+      if(!this.active)return;
+      const [a,b,c,d,tx,ty]=transform;
+      for(const s of this.streams){
+        let dx=0,dy=0;
+        for(const pin of s.pins){dx+=pin.b.x-pin.x;dy+=pin.b.y-pin.y;}
+        const mobility=ease((exposed-.28)/.65)/s.pins.length;
+        const px=s.ox+dx*mobility, py=cy-s.oy-dy*mobility;
+        s.x=clamp(a*px+c*py+tx*2.68/zoom,-limit+.045,limit-.045);
+        const y=Math.max(floor+.06,cy-b*px-d*py-ty*2.68/zoom);
+        s.lag+=(s.x-s.lag)*(1-Math.exp(-dt*6.8));
+        s.force+=(pressure-s.force)*(1-Math.exp(-dt*(pressure>s.force?8:3.2)));
+        s.clock+=dt*(slow?.37:.74)*(1+.53*s.force);
+        s.age+=dt*(.86+.29*s.force);
+        ctx.save();ctx.translate(0,y);ctx.scale(1,-1);
+        pour(ctx,s,y-floor,dt,this.palette,limit);
+        ctx.restore();
+      }
     }
   };
 })();
