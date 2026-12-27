@@ -14,6 +14,27 @@ window.Slime=(()=>{
   const N=150, size=N*N, rad=.232;
   const eighth=x=>{x*=x;x*=x;return x*x;};
   const grid=()=>new Float32Array(size);
+  // Three sliding box filters approximate a Gaussian at the scale of the
+  // whole filling. Cost per pixel stays fixed as a large lump rolls around.
+  function soften(src,tmp,dst,r){
+    const gain=1/(2*r+1);
+    for(let j=0;j<size;j+=N){
+      let sum=0;
+      for(let i=-r;i<N;i++){
+        if(i+r<N)sum+=src[j+i+r];
+        if(i>r)sum-=src[j+i-r-1];
+        if(i>=0)tmp[j+i]=sum*gain;
+      }
+    }
+    for(let i=0;i<N;i++){
+      let sum=0;
+      for(let j=-r;j<N;j++){
+        if(j+r<N)sum+=tmp[(j+r)*N+i];
+        if(j>r)sum-=tmp[(j-r-1)*N+i];
+        if(j>=0)dst[j*N+i]=sum*gain;
+      }
+    }
+  }
   class Slime {
     constructor(canvas,inside,item,liquid,lift,zoom,reduced=false) {
       this.canvas=canvas;
@@ -21,8 +42,8 @@ window.Slime=(()=>{
       this.reduced=reduced;
       this.cy=.24-lift;
       this.half=1.34/zoom;
-      this.milk=blend(color(item.core),[255,249,240],.34);
-      this.jam=liquid?color(liquid[0]):blend(color(item.chip),[245,159,221],.27);
+      this.milk=blend(color(item.core),[255,249,240],.3);
+      this.jam=liquid?color(liquid[0]):blend(color(item.chip),color(item.core),.23);
       this.deep=liquid?color(liquid[1]):color(item.chip);
       this.liquid=!!liquid;
       this.rainbow=!!item.rainbow;
@@ -39,10 +60,10 @@ window.Slime=(()=>{
         let x=(i+(j&1)*.5)*gap, y=j*stepY;
         if(inside?!inside(x/.92,y/.92+cy):x*x+y*y>.79*.79)continue;
         x+=(Math.random()-.5)*.012; y+=(Math.random()-.5)*.012;
-        const u=x+.16*Math.sin(5*y+1.8*x),v=y+.23*Math.sin(x*5-y);
-        const spiral=Math.cos(Math.hypot(u,v)*12-2*Math.atan2(v,u)+2.5*y+this.swirl);
+        const u=x+.11*Math.sin(5*y+1.8*x),v=y+.09*Math.sin(x*5-y);
+        const spiral=Math.cos(Math.hypot(u,v)*7-2*Math.atan2(v,u)+2*y+this.swirl);
         // Pigment travels with the particles as they stretch and fold.
-        let ink=clamp((spiral+.25)*1.04,0,1);
+        let ink=clamp(.56+.54*spiral,0,1);
         if(this.rainbow)ink=clamp(.5+.32*x-.62*y+.052*Math.sin(x*5+y*3),0,1);
         this.beads.push({x,y:y+cy,ink,press:0,width:1,seed:Math.random(),spin:Math.random()*6.28});
       }
@@ -240,26 +261,16 @@ window.Slime=(()=>{
           }
         }
       }
-      // A broad average gives a continuous convex highlight across folds.
-      const radius=16;
-      for(let j=0;j<size;j+=N){
-        let sum=0;
-        for(let i=-radius;i<N;i++){
-          if(i+radius<N)sum+=z[j+i+radius];
-          if(i>radius)sum-=z[j+i-radius-1];
-          if(i>=0)wide[j+i]=sum/(radius*2+1);
-        }
-      }
-      for(let i=0;i<N;i++){
-        let sum=0;
-        for(let j=-radius;j<N;j++){
-          if(j+radius<N)sum+=wide[(j+radius)*N+i];
-          if(j>radius)sum-=wide[(j-radius-1)*N+i];
-          if(j<0)continue;
-          const k=j*N+i,d=z[k],t=sum/(radius*2+1);
-          h[k]=Math.sqrt(Math.max(0,d-.095))*.192+.242*t-.146*h[k]/Math.max(1,d);
-          if(d>.01)pig[k]/=d;
-        }
+      // The broad volume bends the reflection across the entire mound. The
+      // narrow meniscus and dents retain the actual particle contour.
+      const r0=Math.round(s*.40);
+      soften(z,nx,wide,r0);
+      soften(wide,nx,wide,r0+2);
+      soften(wide,nx,wide,r0-2);
+      for(let k=0;k<size;k++){
+        const d=z[k];
+        h[k]=Math.sqrt(Math.max(0,d-.095))*.129+.81*wide[k]+.106*Math.sqrt(Math.max(0,wide[k]))-.149*h[k]/Math.max(1,d);
+        if(d>.01)pig[k]/=d;
       }
       const s2=s*.25;
       for(let k=2*N+2;k<size-2*N-2;k++){
@@ -287,35 +298,43 @@ window.Slime=(()=>{
           const sy=ny[k]*a+ny[k+1]*b+ny[k+N]*c+ny[k+N+1]*d;
           const nz=1/Math.sqrt(1+sx*sx+sy*sy), ax=sx*nz,ay=sy*nz;
           const dye=pig[k]*a+pig[k+1]*b+pig[k+N]*c+pig[k+N+1]*d;
-          let syrup=clamp((dye-.16)*1.55,0,1);
-          syrup=syrup*syrup*(3-2*syrup);
-          const tint=this.rainbow?.93:(.17+.83*syrup)*(this.liquid?1:.79);
+          const syrup=dye*dye*(3-2*dye);
+          const tint=this.rainbow ? .95 : this.liquid ? .34+.62*syrup : .15+.47*syrup;
           const jam=this.rainbow?rainbow[clamp(Math.round(255*dye),0,255)]:this.jam;
           const deep=this.rainbow?jam:this.deep;
-          const front=.65*nz-.39*ax-.645*ay;
-          const warmth=clamp((1-front)*.49+.12*y/N,0,.84);
-          const body=clamp(depth*1.2,0,1);
-          const inside=.11+.16*warmth+.24*(1-body);
+          const front=.43*nz-.53*ax-.73*ay;
+          const shade=clamp((1-front)*.63,0,1);
+          const body=clamp(depth*1.14,0,1);
+          const inside=.10+.22*shade+.14*(1-body);
           const rim=(1-nz)*(1-nz);
-          // Softbox reflection, a sharp secondary glint and a transmitted edge.
+          // Rectangular studio panel, diffuse halo and a cooler strip light.
           const h1=eighth(Math.max(0,-.373*ax-.479*ay+.7946*nz));
-          const h2=eighth(Math.max(0,.592*ax-.179*ay+.7857*nz));
-          const h3=eighth(Math.max(0,-.698*ax+.12*ay+.7059*nz));
-          const spec=.26*h1*h1+1.24*eighth(h1)+.83*eighth(h2)+.8*eighth(h3*h3);
-          const edge=clamp(1-depth*1.62,0,1);
-          const light=clamp(spec+rim*.52+.08*(1-body)+Math.max(0,ay-.4)*.52+
-            .62*eighth(1-Math.abs(edge-.44))*(.18+.82*Math.max(0,-ay-ax*.64)),0,1);
+          const h2=eighth(Math.max(0,.675*ax-.17*ay+.718*nz));
+          const u1=4.6*(.78*ax-.61*ay),v1=16*(.488*ax+.628*ay+.606*nz);
+          const ux=u1*u1,vy=v1*v1;
+          const area=ux*ux+vy*vy;
+          const panel=h1/(1+area*(.3+.68*area));
+          const side=h2*h2/(1+443*(ax-.675)*(ax-.675));
+          const dot=eighth(Math.max(0,-.625*ax-.298*ay+.721*nz));
+          const bead=eighth(dot*dot);
+          const glint=bead*bead;
+          const glow=Math.max(0,ay-.29);
+          const transmit=glow*glow*(.46+.64*body);
+          const spec=.29*h1*h1+.72*panel+.84*side+.93*glint*glint;
+          const light=clamp(spec+.56*rim+.038*(1-body)+
+            .39*eighth(1-Math.abs(depth-.34))*(.18+.82*Math.max(0,-ay-ax*.64)),0,1);
           const glass=1-light,fade=1-inside;
           const sat=1-tint;
-          data[idx]=((milk[0]*sat+jam[0]*tint)*fade+deep[0]*inside)*(1.05-warmth*.16)*glass+255*light;
-          data[idx+1]=((milk[1]*sat+jam[1]*tint)*fade+deep[1]*inside)*(1.08-warmth*.44)*glass+254*light;
-          data[idx+2]=((milk[2]*sat+jam[2]*tint)*fade+deep[2]*inside)*(1.13-warmth*.38)*glass+255*light;
+          const cool=Math.max(0,ax)*rim*1.6;
+          data[idx]=(((milk[0]*sat+jam[0]*tint)*fade+deep[0]*inside)*(1.135-shade*.43)+transmit*278+cool*48)*glass+255*light;
+          data[idx+1]=(((milk[1]*sat+jam[1]*tint)*fade+deep[1]*inside)*(1.13-shade*.61)+transmit*204+cool*156)*glass+255*light;
+          data[idx+2]=(((milk[2]*sat+jam[2]*tint)*fade+deep[2]*inside)*(1.12-shade*.48)+transmit*157+cool*244)*glass+255*light;
           data[idx+3]=Math.min(1,(depth-.106)*22)*(238+16*body);
         }
       }
       this.surfaceDirty=false;
     }
-    draw(holes=null,grips=[]){
+    draw(holes=null,grips=[],lip=null){
       if(this.surfaceDirty)this.shade();
       const ctx=this.ctx,w=this.canvas.width;
       ctx.putImageData(this.buffer,0,0);
@@ -323,36 +342,55 @@ window.Slime=(()=>{
       const unit=w/(this.half*2);
       ctx.translate(w/2,w/2);ctx.scale(unit,unit);
       const colors=['#ff727d','#ffce52','#82efda','#c498ff','#fffced'];
+      const bubble=ctx.createRadialGradient(.25,.33,.02,0,0,1);
+      bubble.addColorStop(0,'#fff8deb5');bubble.addColorStop(.58,'#fffbef12');
+      bubble.addColorStop(1,'#73365562');
       for(const b of this.beads){
-        if(b.seed>.098)continue;
+        if(b.seed>.075)continue;
         const x=b.x,y=this.cy-b.y;
-        ctx.save();ctx.translate(x,y);ctx.rotate(b.spin);
-        if(b.seed<.062){
-          const r=.011+b.seed*.32;
-          ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);
-          ctx.lineWidth=.003;ctx.strokeStyle='#96405344';ctx.stroke();
-          ctx.fillStyle='#fff8e333';ctx.fill();
-          ctx.rotate(-b.spin);
-          ctx.beginPath();ctx.arc(0,0,r*.72,3.43,4.76);
-          ctx.lineWidth=.006;ctx.lineCap='round';ctx.strokeStyle='#ffffffed';ctx.stroke();
+        ctx.save();ctx.translate(x,y);
+        if(b.seed<.056){
+          const r=.01+b.seed*.45;
+          ctx.scale(r,r);
+          ctx.beginPath();ctx.arc(0,0,1,0,Math.PI*2);ctx.fillStyle=bubble;ctx.fill();
+          ctx.beginPath();ctx.arc(0,0,.73,3.42,4.63);
+          ctx.lineWidth=.23;ctx.lineCap='round';ctx.strokeStyle='#ffffffed';ctx.stroke();
+          ctx.beginPath();ctx.arc(0,0,.92,.46,1.7);
+          ctx.lineWidth=.16;ctx.strokeStyle='#fff9e9a1';ctx.stroke();
         }else{
+          ctx.save();ctx.translate(.004,.007);ctx.rotate(b.spin);
+          ctx.lineCap='round';ctx.lineWidth=.024;ctx.strokeStyle='#531f502f';
+          ctx.beginPath();ctx.moveTo(0,-.012);ctx.lineTo(0,.012);ctx.stroke();ctx.restore();
+          ctx.rotate(b.spin);
           ctx.lineCap='round';ctx.lineWidth=.021;
-          ctx.strokeStyle=colors[Math.floor(600*b.seed)%colors.length];
-          ctx.beginPath();ctx.moveTo(0,-.012);ctx.lineTo(0,.012);ctx.stroke();
+          ctx.beginPath();ctx.moveTo(0,-.012);ctx.lineTo(0,.012);
+          ctx.strokeStyle=colors[Math.floor(600*b.seed)%colors.length];ctx.stroke();
           ctx.strokeStyle='#fffff0aa';ctx.lineWidth=.005;ctx.stroke();
         }
         ctx.restore();
       }
       ctx.restore();
-      if(holes)this.uncover(holes,grips,unit);
+      if(holes)this.uncover(holes,grips,unit,lip);
     }
     // Only the exposed area changes as chips come off. The same particles,
     // highlights and pigment remain in the material from the first opening.
-    uncover(holes,grips,unit){
+    uncover(holes,grips,unit,lip){
       const ctx=this.ctx,mid=this.canvas.width/2;
       const mask=new Path2D();
-      mask.addPath(holes,new DOMMatrix().translate(mid-1.25*unit,mid+(this.cy-1.6)*unit)
-        .scale(unit*2.5/768));
+      const projection=new DOMMatrix().translate(mid-1.25*unit,mid+(this.cy-1.6)*unit)
+        .scale(unit*2.5/768);
+      mask.addPath(holes,projection);
+      if(lip){
+        ctx.save();ctx.clip(mask);ctx.setTransform(projection);
+        ctx.globalCompositeOperation='source-atop';
+        ctx.lineJoin='round';ctx.lineCap='round';
+        ctx.translate(2.3,3.5);
+        for(const [width,color] of [[19,'#571e301d'],[12,'#55142927'],[7,'#50172a36']]){
+          ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke(lip);
+        }
+        ctx.translate(-3.2,-4.8);
+        ctx.lineWidth=4;ctx.strokeStyle='#ffebc78c';ctx.stroke(lip);ctx.restore();
+      }
       for(const [x,y,dx,dy] of grips){
         const len=Math.hypot(dx,dy);
         if(len<.012)continue;

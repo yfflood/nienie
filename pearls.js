@@ -6,9 +6,33 @@ window.PearlTray=(()=>{
   const circle=(ctx,x,y,r,fill)=>{
     ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.fillStyle=fill;ctx.fill();
   };
+  // A shallow pressure well has a concave centre and a rounded lip. Bake
+  // its normal response once, then let the spring set its radius and depth.
+  let dimple;
+  function well(){
+    if(dimple)return dimple;
+    const size=144;
+    dimple=document.createElement('canvas');
+    dimple.width=dimple.height=size;
+    const ctx=dimple.getContext('2d'),pixels=ctx.createImageData(size,size),data=pixels.data;
+    for(let i=0;i<size*size;i++){
+      const x=(i%size+.5)*2/size-1,y=(Math.floor(i/size)+.5)*2/size-1,d=x*x+y*y;
+      if(d>1)continue;
+      const slope=4.05*Math.exp(-4.7*d)-.39*Math.exp(-32*(d-.71)**2);
+      const z=1/Math.sqrt(1+d*slope*slope),nx=-x*slope*z,ny=-y*slope*z;
+      const key=-.58*nx-.72*ny;
+      const panel=Math.exp(-((nx+.49)**2*36+(ny+.48)**2*95));
+      const rim=Math.exp(-((nx-.56)**2*150+(ny+.16)**2*24));
+      const value=(.61*key-.16*Math.exp(-3*d)+.87*panel+.39*rim)*Math.min(1,6*(1-d));
+      data[i*4]=value>0?255:47;data[i*4+1]=value>0?247:19;data[i*4+2]=value>0?231:55;
+      data[i*4+3]=Math.abs(value)*231;
+    }
+    ctx.putImageData(pixels,0,0);
+    return dimple;
+  }
   function fractures(x,y){
     const rays=[new Path2D(),new Path2D(),new Path2D()];
-    const edges=[new Path2D(),new Path2D()];
+    const contour=[];
     const spin=Math.random()*tau;
     for(let k=0;k<6;k++){
       let a=spin+(k+.42*Math.random())*tau/6, u=x,v=y;
@@ -26,15 +50,48 @@ window.PearlTray=(()=>{
         a+=(Math.random()-.5)*.54;
       }
     }
-    for(const [i,path] of edges.entries()){
-      for(let k=0;k<27;k++){
-        const a=spin+k*tau/27,r=.38+.29*i+.14*Math.random();
-        const u=x*(1-i*.58)+r*Math.cos(a),v=y*(1-i*.58)+r*Math.sin(a);
-        if(k)path.lineTo(u,v);else path.moveTo(u,v);
-      }
-      path.closePath();
+    for(let k=0;k<26;k++){
+      const a=spin+(k+.4*Math.random())*tau/26,r=.87+.2*Math.random();
+      contour.push([r*Math.cos(a),r*Math.sin(a),.91+.2*Math.random()]);
     }
-    return {x,y,rays,edges,stage:1};
+    return {x,y,rays,contour,stage:1};
+  }
+  // Every segment has an outer and inner lip. Project the wall between the
+  // two loops and light each face from the same upper-left softbox.
+  function crossSection(ctx,b,layer){
+    const m=b.mark,large=b.depth===2;
+    const r=large?(layer===1 ? .769 : .55):.487;
+    const x=m.x*(large ? .27 : .8),y=m.y*(large ? .27 : .8);
+    const scale=1-.125/r;
+    ctx.save();ctx.translate(x,y);
+    const wall=m.contour.map(([a,c,jitter])=>{
+      const u=a*r*(layer===1?1:jitter),v=c*r*(layer===1?1:jitter);
+      return {u,v,x:u*scale+.012-x*.09,y:v*scale+.014-y*.09};
+    });
+    const floor=new Path2D(),lip=new Path2D();
+    for(const p of wall){floor.lineTo(p.x,p.y);lip.lineTo(p.u,p.v);}
+    floor.closePath();lip.closePath();
+    const light=ctx.createRadialGradient(-.28-x,-.3-y,0,-x,-y,1);
+    light.addColorStop(0,'#fffaed');light.addColorStop(.27,b.core);
+    light.addColorStop(.64,layer===1?b.color:b.core);light.addColorStop(1,b.chip);
+    ctx.fillStyle=light;ctx.fill(lip);
+    ctx.strokeStyle='#fff6e6b8';ctx.lineWidth=.03;ctx.stroke(lip);
+    for(let j=0;j<wall.length;j++){
+      const a=wall[j],c=wall[(j+1)%wall.length],dx=c.u-a.u,dy=c.v-a.v;
+      const lit=(.53*dy-.73*dx)/Math.hypot(dx,dy);
+      ctx.beginPath();ctx.moveTo(a.u,a.v);ctx.lineTo(c.u,c.v);
+      ctx.lineTo(c.x,c.y);ctx.lineTo(a.x,a.y);ctx.closePath();
+      ctx.fillStyle=layer===1?b.color:b.core;ctx.fill();
+      ctx.fillStyle=lit>0?'#fffbec':'#411930';ctx.globalAlpha=.12+Math.abs(lit)*(lit>0 ? .84 : .54);
+      ctx.fill();ctx.globalAlpha=1;
+    }
+    ctx.clip(floor);
+    const shade=ctx.createRadialGradient(.036,.061,0,0,0,r-.072);
+    shade.addColorStop(0,'#47214000');shade.addColorStop(.49,'#5220420f');
+    shade.addColorStop(.81,'#59203c44');shade.addColorStop(1,'#471730a3');
+    ctx.fillStyle=shade;ctx.fill(floor);
+    ctx.strokeStyle='#421d344d';ctx.lineWidth=.046;ctx.stroke(floor);
+    ctx.restore();
   }
   // Unit radius, with canvas y pointing down. Clip even the hairline glints
   // to this shell, including when two neighbouring balls touch.
@@ -42,19 +99,62 @@ window.PearlTray=(()=>{
     const m=b.mark;
     ctx.beginPath();ctx.arc(0,0,.985,0,tau);ctx.clip();
     ctx.lineJoin=ctx.lineCap='round';
-    const etch=(path,width)=>{
-      ctx.strokeStyle='#492138c9';ctx.lineWidth=width;ctx.stroke(path);
-      ctx.save();ctx.translate(-.018,-.023);
-      ctx.strokeStyle='#fffce9';ctx.lineWidth=width*.53;ctx.stroke(path);ctx.restore();
-    };
-    if(b.depth){
-      const opening=m.edges[b.depth-1],g=ctx.createRadialGradient(-.29,-.32,0,0,0,.96);
-      g.addColorStop(0,'#fff9d9');g.addColorStop(.44,b.depth===1?b.color:b.core);
-      g.addColorStop(1,b.chip);
-      ctx.fillStyle=g;ctx.fill(opening);etch(opening,.098);
+    const pressure=clamp(b.compression,0,1);
+    if(pressure>.01){
+      const r=.46+.51*pressure;
+      ctx.globalAlpha=pressure;
+      ctx.drawImage(well(),b.dx-r,b.dy-r,2*r,2*r);
+      ctx.globalAlpha=1;
     }
-    for(let i=0;i<m.stage;i++)etch(m.rays[i],i===0?.056:.043);
+    for(let i=0;i<m.stage;i++){
+      const width=(.035-.0085*i)*(1+pressure*.48);
+      ctx.strokeStyle='#3d1328bd';ctx.lineWidth=width;ctx.stroke(m.rays[i]);
+      ctx.save();ctx.translate(.41*width,.55*width);
+      ctx.strokeStyle='#fffbe6d9';ctx.lineWidth=width*.56;ctx.stroke(m.rays[i]);
+      ctx.restore();
+    }
+    for(let i=1;i<=b.depth;i++)crossSection(ctx,b,i);
   }
+  // Trace the tapered, rounded film mesh in projection. Only the grazing
+  // reflections are opaque, with narrow curved streaks along the folds.
+  function bagLights(){
+    const c=document.createElement('canvas');c.width=c.height=768;
+    const ctx=c.getContext('2d'),u=c.width/2.68;
+    ctx.setTransform(u,0,0,u,c.width/2,c.height/2+.24*u);
+    const rim=new Path2D();
+    const sp=t=>Math.sign(t)*Math.abs(t)**.68;
+    for(let j=0;j<=120;j++){
+      const a=tau*j/120,k=sp(Math.sin(a));
+      rim.lineTo(.953*sp(Math.cos(a))*(1-.24*k),-.055-.826*k);
+    }
+    rim.closePath();ctx.clip(rim);
+    const glow=ctx.createLinearGradient(-.99,0,.99,0);
+    for(const [t,v] of [[0,'#d3fcffab'],[.06,'#dbf9ff22'],[.13,'#fffdfa00'],
+      [.84,'#b3e9ff00'],[.97,'#b5faff33'],[1,'#c4faff8a']])glow.addColorStop(t,v);
+    ctx.fillStyle=glow;ctx.fill(rim);
+    ctx.strokeStyle='#edffff85';ctx.lineWidth=.016;ctx.stroke(rim);
+    ctx.strokeStyle='#9be0fe4e';ctx.lineWidth=.037;ctx.stroke(rim);
+    const shine=ctx.createLinearGradient(0,-.87,0,.76);
+    for(const [t,v] of [[0,.23],[.21,.67],[.39,.05],[.48,.55],[.67,.07],[.9,.42],[1,.09]])
+      shine.addColorStop(t,'rgba(255,255,255,'+v+')');
+    ctx.fillStyle=shine;
+    for(const k of [1,-1]){
+      ctx.save();ctx.scale(k,1);
+      ctx.fill(new Path2D('M.21 -.813 Q.848 -.55 .987 .158 Q.895 -.438 .21 -.813'));
+      ctx.fill(new Path2D('M.13 -.804 Q.52 -.593 .719 -.255 Q.485 -.587 .13 -.804'));
+      ctx.fill(new Path2D('M.226 -.804 Q.599 -.59 .794 -.3 Q.565 -.664 .226 -.804'));
+      ctx.fill(new Path2D('M.99 -.073 Q1.075 .46 .727 .632 Q1.104 .485 .99 -.073'));
+      ctx.fill(new Path2D('M.21 .742 Q.871 .718 .98 .432 Q.828 .72 .21 .742'));
+      ctx.restore();
+    }
+    // Let the knotted ribbon occlude the plastic at the neck.
+    ctx.globalCompositeOperation='destination-out';
+    const cut=ctx.createLinearGradient(0,-.86,0,-.71);
+    cut.addColorStop(0,'#fff');cut.addColorStop(.45,'#fff');cut.addColorStop(1,'#fff0');
+    ctx.fillStyle=cut;ctx.fillRect(-1,-1,2,.34);
+    return {front:c,rim};
+  }
+  let highlights;
   class PearlTray{
     constructor(item,canvas,art,slow){
       this.ctx=canvas.getContext('2d');
@@ -114,6 +214,7 @@ window.PearlTray=(()=>{
         if(b.hands.length===1){
           const dx=(p.x-b.x)/b.r,dy=(b.y-p.y)/b.r;
           const scale=Math.min(1,.49/Math.max(.001,Math.hypot(dx,dy)));
+          b.dx=dx*scale;b.dy=dy*scale;
           if(!b.mark)b.mark=fractures(dx*scale,dy*scale);
           b.start=now;b.next=0;b.charge=0;
         }
@@ -142,6 +243,10 @@ window.PearlTray=(()=>{
     }
     peel(b,now,onPeel){
       const elapsed=now-b.start;
+      const finger=b.hands[0];
+      const x=(finger.x-b.x)/b.r,y=(b.y-finger.y)/b.r;
+      const reach=Math.min(1,.52/Math.max(.001,Math.hypot(x,y)));
+      b.dx+=.34*(x*reach-b.dx);b.dy+=.34*(y*reach-b.dy);
       const pressure=Math.max(0,...b.hands.map(p=>p.pressure-p.beginForce));
       b.charge=Math.max(b.charge,Math.min(1,elapsed/335+pressure*1.55+(b.hands.length>1?.26:0)));
       const stage=b.charge<.34?1:b.charge<.7?2:3;
@@ -187,9 +292,13 @@ window.PearlTray=(()=>{
       const ctx=this.ctx;
       ctx.save();ctx.translate(b.x,-b.y);
       ctx.scale(b.r*(1+.085*b.compression),b.r*(1-.19*b.compression));
-      const shade=ctx.createRadialGradient(.02,.14,.36,.02,.14,1.085);
-      shade.addColorStop(0,'#4618357a');shade.addColorStop(.72,'#49193939');shade.addColorStop(1,'#49193900');
-      circle(ctx,.02,.14,1.085,shade);
+      // Shade only surfaces already behind this sphere. No halo in the air.
+      const shade=ctx.createRadialGradient(.07,.14,.52,.065,.124,1.24);
+      shade.addColorStop(0,'#3d183780');shade.addColorStop(.55,'#41143564');
+      shade.addColorStop(.8,'#50223f26');shade.addColorStop(1,'#57254900');
+      ctx.globalCompositeOperation='source-atop';
+      circle(ctx,.065,.124,1.24,shade);
+      ctx.globalCompositeOperation='source-over';
       if(b.gel){
         const h=b.gel.half;
         ctx.drawImage(b.gel.canvas,-h,-h,2*h,2*h);
@@ -214,10 +323,17 @@ window.PearlTray=(()=>{
       ctx.save();ctx.translate(n/2,n/2+.24*u);ctx.scale(u,u);
       // The top two square layers carry the packaging. The remaining cells
       // contain isolated, shaded shells with their own individual printing.
+      if(this.total!==4){
+        highlights??=bagLights();
+        const tint=ctx.createRadialGradient(0,-.007,.4,0,-.007,1);
+        tint.addColorStop(0,'#68456775');tint.addColorStop(.55,'#80658a32');tint.addColorStop(1,'#fff4e81f');
+        ctx.fillStyle=tint;ctx.fill(highlights.rim);
+      }
       if(ready)ctx.drawImage(this.art,0,0,768,768,-1.34,-1.58,2.68,2.68);
       for(const b of this.order)if(!b.hands.length)this.paintBall(b,ready);
       for(const b of this.order)if(b.hands.length)this.paintBall(b,ready);
       if(ready)ctx.drawImage(this.art,0,768,768,768,-1.34,-1.58,2.68,2.68);
+      if(this.total!==4)ctx.drawImage(highlights.front,-1.34,-1.58,2.68,2.68);
       ctx.restore();this.dirty=false;
     }
   }

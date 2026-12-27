@@ -62,6 +62,17 @@ window.Syrup=(()=>{
     ctx.bezierCurveTo(x[0]+r[0]*right,-head,x[0]+r[0]*left,-head,x[0]+r[0]*left,0);
     ctx.closePath();ctx.fillStyle=color;ctx.fill();
   }
+  // The rounded meniscus and the free end share the shaft's silhouette,
+  // but bend reflections around their own centres of curvature.
+  function lens(ctx,x,y,r,side,color,dark,light){
+    if(r<.003)return;
+    const g=ctx.createRadialGradient(x-.38*r,y-.46*r,.02*r,x,y,1.67*r);
+    g.addColorStop(0,'#fffef1');g.addColorStop(.15,light);
+    g.addColorStop(.43,color);g.addColorStop(.63,dark+'b8');g.addColorStop(1,color+'00');
+    ctx.fillStyle=g;ctx.fillRect(x-2*r,y-2*r,4*r,4*r);
+    oval(ctx,x+.73*r,y+.04*r*side,.061*r,.31*r,'#fff9de9e',.19*side);
+    oval(ctx,x-.33*r,y-.49*r,.23*r,.09*r,'#fffff4',-.59);
+  }
 
   function pour(ctx,s,room,dt,palette,limit) {
     const [color,dark,light]=palette;
@@ -108,24 +119,36 @@ window.Syrup=(()=>{
     }
     ctx.translate(0,gap);
     ctx.save();
-    ctx.translate(.009,.012);ctx.globalAlpha=.21;
-    band(ctx,x,r,dy,-1.04,1.04,dark,1-wet*.68);
+    const shade=ctx.createLinearGradient(0,-.1,0,.84);
+    shade.addColorStop(0,'#68301abc');shade.addColorStop(.62,'#58233d38');shade.addColorStop(1,'#61234000');
+    ctx.translate(.023,.036);ctx.globalAlpha=.34;
+    band(ctx,x,r,dy,-1.31,1.31,shade,1.25);
+    ctx.translate(-.011,-.018);ctx.globalAlpha=.42;
+    band(ctx,x,r,dy,-1.08,1.08,shade,1);
     ctx.restore();
     // A shaded lip and edge reflections give even the thin trailing part
     // enough contrast against a filling of the same flavour.
     ctx.save();
-    ctx.globalAlpha=.95;
-    band(ctx,x,r,dy,-1,1,dark,1,1-wet*.75);
-    band(ctx,x,r,dy,-.93,.85,color,.90,.90-wet*.61);
-    band(ctx,x,r,dy,-.81,.23,light+'65',.63);
-    band(ctx,x,r,dy,-.68,-.3,light+'99',.48);
-    band(ctx,x,r,dy,.6,.84,dark+'66',.36);
-    band(ctx,x,r,dy,.85,.93,light+'98',.22);
-    band(ctx,x,r,dy,-.66,-.51,'#ffffff85',.19);
-    ctx.restore();
+    ctx.globalAlpha=.96;
+    band(ctx,x,r,dy,-1,1,color,1,1-wet*.75);
+    ctx.clip();
+    for(let i=0;i<6;i++){
+      const w=i*.094;
+      band(ctx,x,r,dy,-.96+w,.51-w,light+'31',.7);
+      band(ctx,x,r,dy,.01+w,.99-w*.4,dark+'2c',.7);
+    }
+    const stripe=ctx.createLinearGradient(0,0,0,h);
+    stripe.addColorStop(0,'#fffce290');stripe.addColorStop(.42,'#fffaee45');
+    stripe.addColorStop(1,'#fffcf6df');
+    band(ctx,x,r,dy,-.7,-.34,'#fff7dc4d',.38);
+    band(ctx,x,r,dy,-.624,-.49,stripe,.27);
+    band(ctx,x,r,dy,.79,.97,light+'a9',.36);
+    band(ctx,x,r,dy,.83,.89,'#fffaf2b5',.16);
     const head=r[0];
-    oval(ctx,s.x-.28*head,-.45*head,head*.36,head*.14,'#fffef0ee',-.35);
-    oval(ctx,s.x+.25*head,-.49*head,head*.09,head*.09,'#ffffffd6');
+    lens(ctx,x[0],0,head,-1,color,dark,light);
+    ctx.globalAlpha=1-wet;
+    lens(ctx,x[steps],h,r[steps],1,color,dark,light);
+    ctx.restore();
     if(wet>0){
       const foot=r[steps];
       ctx.save();ctx.globalAlpha=wet*.90;

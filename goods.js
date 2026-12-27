@@ -3,7 +3,7 @@ window.Goods = (() => {
   const {PI,sin,cos}=Math;
   const goose={
     name:'大白鹅',shell:'#fffbef',core:'#ffe39b',chip:'#ffaf2d',tint:'#ccf3ff',
-    sound:'toy',cue:'goose',lift:.006,keepPaint:true,animated:true,
+    sound:'toy',cue:'goose',lift:.006,keepPaint:true,animated:true,coat:[.89,.72,.69],
     build(p) {
       const white=this.shell;
       // A stout goose in a little knotted red neckerchief.
@@ -16,7 +16,13 @@ window.Goods = (() => {
       for(const k of [-1,1]) {
         p(k*.353,-.686,.118,.239,.109,.259,'#ffa112',{power:.72,ryAngle:k*.28});
       }
-      p(.279,-.224,.433,.414,.241,.164,white,{rzAngle:.151,ryAngle:.28,taper:.09});
+      p(.279,-.224,.433,.414,.241,.164,white,{rzAngle:.151,ryAngle:.28,taper:.09,detail:56,
+        // Two shallow flutes pressed into the curved wing.
+        relief(x,y,z){
+          const crest=y+.12*(1-x*x);
+          const taper=Math.min(1,Math.max(0,(x+.4)*2))*Math.min(1,z*3);
+          return -.018*taper*(Math.exp(-96*(crest-.18)**2)+Math.exp(-96*(crest+.25)**2));
+        }});
       p(-.271,.15,.077,.405,.109,.397,'#ee3b45',{power:.77,rzAngle:-.103});
       p(-.04,.09,.415,.117,.113,.094,'#ff5b46');
       p(.089,.035,.51,.091,.214,.055,'#ff3442',{power:.82,rzAngle:.982,taper:-.184});
@@ -28,9 +34,17 @@ window.Goods = (() => {
     paint(ctx,oval,path,mood){
       if(mood==='press'||mood==='joy')path('M-.397 -.793 Q-.32 -.896 -.244 -.793','#402228',.033);
       else if(mood==='blink')oval(-.32,-.8,.069,.014,'#402228');
-      else {oval(-.32,-.813,.068,.083,'#3c1d25');oval(-.339,-.843,.022,.024,'white');}
-      oval(-.152,-.678,.106,.054,'#ff829a');
-      oval(-.191,-.687,.021,.009,'#ffe8ed',-.15);
+      else {
+        const g=ctx.createRadialGradient(-.314,-.777,.008,-.32,-.806,.085);
+        g.addColorStop(0,'#884532');g.addColorStop(.47,'#492330');g.addColorStop(.9,'#281522');g.addColorStop(1,'#663349');
+        oval(-.318,-.807,.077,.09,'#ba6f613a');oval(-.32,-.813,.07,.083,g);
+        oval(-.34,-.843,.022,.024,'white');oval(-.30,-.79,.01,.011,'#fff7ee');
+      }
+      ctx.save();ctx.translate(-.152,-.678);ctx.scale(1,.52);
+      const blush=ctx.createRadialGradient(0,0,.045,0,0,.127);
+      blush.addColorStop(0,'#ff7c97');blush.addColorStop(.65,'#ff90a6d0');blush.addColorStop(1,'#ff91a100');
+      oval(0,0,.127,.127,blush);ctx.restore();
+      oval(-.191,-.687,.018,.008,'#ffe8ed',-.15);
     }
   };
   const clock={

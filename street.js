@@ -38,7 +38,7 @@ window.Street = (() => {
   });
   const skewer={
     name:'糖葫芦',shell:'#f4243e',chip:'#c41224',core:'#ffcdad',tint:'#ffdbd7',sound:'fruit',
-    pearls:hawthorns,
+    pearls:hawthorns,coat:[1.08,.56,.98],
     build(p){
       const piece=tilted(p,skewerTilt);
       piece(0,-.151,-.022,.033,1.214,.032,'#d99348',{power:.351,detail:18});

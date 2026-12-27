@@ -36,7 +36,7 @@ window.Bundles=(()=>{
     });
     return {
       name,shell,core,chip,tint,sound:berry?'fruit':'candy',
-      pearls,rainbow:index===2,
+      pearls,rainbow:index===2,coat:berry?[.69,.95,.54]:rice?[.51,1,.89]:[1,.59,.94],
       build(p){
         // A slightly inset row behind the visible balls closes the interstices.
         p(0,.004,-.217,.83,.688,.21,chip,{power:.74,taper:.20,detail:24});

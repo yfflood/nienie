@@ -66,7 +66,7 @@
     button.className='flavor';button.style.setProperty('--tint',f.tint);
     if(f.name.length>=4)button.classList.add('long');
     button.setAttribute('aria-label',f.name);
-    button.innerHTML='<img src="mochi-'+i+'.webp" draggable="false" alt=""><span>'+f.name+'</span>';
+    button.innerHTML='<img src="mochi-'+i+'.webp?v=9" draggable="false" alt=""><span>'+f.name+'</span>';
     if(filling(f)){
       const [name,color,dark]=filling(f);
       button.title=f.name+' · '+name+'流心';
@@ -172,7 +172,7 @@
   let pose, version=0, unit=1, originX, originY, zoom=1, lift=0;
   const pointers=new Map();
   const spring=(k=265,c=21)=>({value:0,v:0,k,c});
-  let squash, pinch, angle=0, pivot=0, hands, lastHonk=-Infinity, callLength=0;
+  let squash, pinch, yaw, pitch, angle=0, pivot=0, hands, lastHonk=-Infinity, callLength=0;
   const hand=()=>({force:spring(475,29),dent:[0,0,0,9],grip:[0,0,0,0],x:spring(),y:spring()});
   function tick(s,target,dt){
     const steps=Math.ceil(dt/.008);
@@ -274,7 +274,7 @@
       const atlas=new Image();
       atlas.onload=()=>{if(tray?.art===atlas){tray.dirty=true;request();}};
       tray=new PearlTray(item,slimeCanvas,atlas,reduced);
-      atlas.src='pearls-'+n+'.webp';
+      atlas.src='pearls-'+n+'.webp?v=9';
       shell=tray;hit=null;
       wrapper.classList.add('kneading');slimeCanvas.hidden=false;
       shadow.style.transform='';
@@ -286,6 +286,8 @@
     lastHonk=-Infinity;
     version=0;expression='smile';dirty=true;
     squash=spring(340,20);pinch=spring();hands=[hand(),hand()];
+    yaw=spring(194,17);pitch=spring(217,18);
+    if(pop&&!reduced){yaw.value=-.24;pitch.value=.085;}
     finishAt=0;popAt=pop?performance.now():0;
     zoom=item.zoom??[1,1.045,.989,1.04,.985][id]??1;
     lift=item.lift??[0,.053,.045,.047,.069][id]??0;
@@ -307,11 +309,12 @@
     for(let i=0;i<amount;i++) {
       const a=rnd(0,Math.PI*2), speed=rnd(.58,kind===1?3.15:ball?1.4:2.48);
       const large=kind===1;
-      particles.push({
+      const piece={
         x,y,vx:Math.cos(a)*speed+x*.48,vy:Math.sin(a)*speed+rnd(.42,large?2.2:1.21),
         spin:rnd(-10,10),r:rnd(-3,3),s:rnd(.021,.058)*(ball?.67:1),t:0,
         life:rnd(.38,large?1.34:ball?.5:.69),color:randPick(palette),edge:palette[2],style:kind===2?2:(i%4===3?2:kind)
-      });
+      };
+      particles.push(piece.style===0?WaxShard.make(piece):piece);
     }
     if(particles.length>170)particles.splice(0,particles.length-170);
   }
@@ -330,6 +333,9 @@
       const size=unit*p.s*Math.min(1,(1-p.t/p.life)*2.8);
       pen.save();
       pen.translate(originX+p.x*unit,originY-p.y*unit);
+      if(p.style===0){
+        pen.scale(size,size);WaxShard.draw(pen,p);pen.restore();return true;
+      }
       pen.rotate(p.r+p.t*p.spin);
       pen.scale(size*(.52+.48*Math.cos(p.t*10)),size);
       pen.fillStyle=p.color;pen.lineJoin='round';
@@ -338,13 +344,8 @@
         pen.beginPath();pen.moveTo(0,-1.4);
         for(let k=0;k<4;k++){pen.quadraticCurveTo(.11,-.12,1.4,0);pen.rotate(Math.PI/2);}
         pen.fill();pen.stroke();
-      } else if(p.style===1) {
-        pen.fillRect(-.52,-1.05,1.04,2.1);
       } else {
-        pen.beginPath();pen.moveTo(-.85,-.51);pen.lineTo(.41,-.93);pen.lineTo(1,.26);pen.lineTo(.23,1.06);pen.lineTo(-1,.19);pen.closePath();
-        pen.strokeStyle=p.edge;pen.lineWidth=.2;
-        pen.fill();pen.stroke();pen.strokeStyle='#fffeedd9';pen.lineWidth=.22;
-        pen.beginPath();pen.moveTo(-.64,-.33);pen.lineTo(.28,-.65);pen.stroke();
+        pen.fillRect(-.52,-1.05,1.04,2.1);
       }
       pen.restore();return true;
     });
@@ -626,13 +627,22 @@
     // It reaches zero before the last chip so there is no final change of pose.
     const support=Math.max(0,1-layerCounts[2]/shell.total*1.08);
     const q=tick(squash,Math.max(...force),dt)*support, pp=tick(pinch,pin,dt)*support;
+    // A slight roll toward the pressing finger changes the silhouette,
+    // contact light and reflections without moving the plane of the gel.
+    let dx=0,dy=0;
+    if(!reduced)for(const p of fingers){
+      const weight=p.soft?.05:.072+.082*p.charge;
+      dx+=p.x*weight;dy+=(p.y-.24)*weight;
+    }
+    const tilt=[tick(yaw,clamp(dx,-.145,.145),dt)*support,
+                tick(pitch,clamp(dy,-.118,.118),dt)*support];
     let scale=zoom;
     if(popAt&&now-popAt<400&&!reduced) {
       const t=(now-popAt)/1000;
       scale*=1-.28*Math.exp(-11*t)*Math.cos(19*t);
     } else popAt=0;
     const face=down?'press':blinkUntil>now?'blink':'smile';
-    const moving=[squash,pinch,...hands.flatMap(f=>[f.force,f.x,f.y])].some(s=>s.v!==0);
+    const moving=[squash,pinch,yaw,pitch,...hands.flatMap(f=>[f.force,f.x,f.y])].some(s=>s.v!==0);
     const honking=now>=lastHonk&&now-lastHonk<callLength?Math.sin(Math.PI*(now-lastHonk)/callLength)**.64:0;
     const unsettled=moving||!!popAt||honking>0||flowing;
     if(dirty||face!==expression||unsettled) {
@@ -647,11 +657,11 @@
         if(dirty||flowing||moving){
           const raised=Math.min(1,support*5);
           const grips=hands.map(({grip:[x,y,dx,dy]})=>[x,y,dx*raised,dy*raised]);
-          clay.draw(shell.holes,grips);
+          clay.draw(shell.holes,grips,shell.lip);
         }
       }
-      shadow.style.transform='translateY('+(-lift*560)+'%) scaleX('+(1+.17*q)+')';
-      renderer.draw({expression,mask:version?shell.canvas:null,version,pose,honking,stretch:[0,0,pp,angle],
+      shadow.style.transform='translate('+(tilt[0]*14)+'%,'+(-lift*560)+'%) scaleX('+(scale/zoom+.17*q)+')';
+      renderer.draw({expression,mask:version?shell.canvas:null,version,pose,honking,tilt,stretch:[0,0,pp,angle],
         one:hands[0].dent,two:hands[1].dent,transform});
       dirty=unsettled;
     }

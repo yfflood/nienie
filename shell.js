@@ -273,6 +273,8 @@
         }
       }
 
+      // The gel receives a contact shadow only from actual raised edges.
+      this.lip=rims[2];
       // R encodes peeled depth (0, 85, 170, 255). G and B store shading.
       for (let i = 0; i < LAYERS; i++) {
         ctx.fillStyle = ['#550000', '#aa0000', '#ff0000'][i];
