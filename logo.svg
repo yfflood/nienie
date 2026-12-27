@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 -3 461 137" role="img" aria-label="脆皮捏捏">
+  <title>脆皮捏捏</title>
+  <defs>
+    <linearGradient id="honey" x2="0" y2="100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff8b7"/>
+      <stop offset=".39" stop-color="#ffe36c"/>
+      <stop offset=".65" stop-color="#ffce39"/>
+      <stop offset="1" stop-color="#ffa831"/>
+    </linearGradient>
+    <linearGradient id="berry" x2="0" y2="100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffd8ec"/>
+      <stop offset=".41" stop-color="#ffa5c6"/>
+      <stop offset=".74" stop-color="#ff7ca4"/>
+      <stop offset="1" stop-color="#ff5685"/>
+    </linearGradient>
+    <g id="cui">
+      <path d="M5 90Q9 80 9 60V13H29V85Q29 91 22 90M10 38H28M10 61H28"/>
+      <path d="M58 8Q53 17 46 24M56 14H84L70 34M47 34H95M47 35V65Q47 81 41 92"/>
+      <path d="M65 53H87V62Q87 69 81 69M65 53V82Q65 91 75 91H84Q94 91 94 82"/>
+    </g>
+    <path id="pi" d="M7 89C17 69 16 45 16 24H93L88 36M54 7V51M17 51H85Q72 79 31 92M35 64Q51 84 93 91"/>
+    <path id="nie" d="M5 28H35M22 7V83Q22 92 12 90M5 61L35 49M49 8H89V48H49ZM50 28H87M68 48V90M47 69H90M41 90H95"/>
+    <g id="gold">
+      <use xlink:href="#cui" transform="translate(18 12) rotate(-5 50 50)"/>
+      <use xlink:href="#pi" transform="translate(130 10) rotate(4 50 50)"/>
+    </g>
+    <g id="pink">
+      <use xlink:href="#nie" transform="translate(237 14) rotate(-5 50 50)"/>
+      <use xlink:href="#nie" transform="translate(345 10) rotate(5 50 50)"/>
+    </g>
+    <g id="logo">
+      <use xlink:href="#gold"/>
+      <use xlink:href="#pink"/>
+    </g>
+    <path id="spark" d="M0 -12Q2 -2 10 0Q2 2 0 12Q-2 2 -10 0Q-2 -2 0 -12Z"/>
+    <path id="nieGloss" d="M18 12V9Q18 4 23 4M46 15V10Q46 5 51 5H58M65 5H67M4 25H10M45 87H54"/>
+  </defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#fffdf0" stroke-width="32">
+      <path d="M209 82L242 80"/>
+      <use xlink:href="#logo" y="6"/>
+      <use xlink:href="#logo"/>
+    </g>
+    <g stroke="#512b31" stroke-width="22">
+      <use xlink:href="#logo" y="6"/>
+      <use xlink:href="#logo"/>
+    </g>
+    <g stroke-width="13.5">
+      <use xlink:href="#gold" stroke="#ed7628" stroke-width="12.4" y="3.3"/>
+      <use xlink:href="#pink" stroke="#db3359" y="3.3"/>
+      <use xlink:href="#gold" stroke="url(#honey)" stroke-width="12.4"/>
+      <use xlink:href="#pink" stroke="url(#berry)"/>
+    </g>
+    <g stroke="#fff" stroke-width="3.6" opacity=".87">
+      <path transform="translate(18 12) rotate(-5 50 50)" d="M6 21V15Q6 10 11 10H16M47 21L53 14M64 11H67M51 31H61M5 79L5.5 75"/>
+      <path transform="translate(130 10) rotate(4 50 50)" d="M13 31V26Q13 21 18 21H29M36 21H38M51 12V9Q51 4 56 4M66 21H80M7 82L9 77"/>
+      <use xlink:href="#nieGloss" transform="translate(237 14) rotate(-5 50 50)"/>
+      <use xlink:href="#nieGloss" transform="translate(345 10) rotate(5 50 50)"/>
+    </g>
+    <g transform="translate(442 18) rotate(12)">
+      <use xlink:href="#spark" stroke="#fffdf0" stroke-width="10"/>
+      <use xlink:href="#spark" stroke="#512b31" stroke-width="5" fill="#ffdf48" paint-order="stroke"/>
+    </g>
+  </g>
+</svg>
