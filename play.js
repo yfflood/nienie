@@ -11,6 +11,18 @@
   const groups=$('#groups'), shelf=$('#shelf');
   // Display order is independent of the IDs used by models and saved artwork.
   const categories=[['果蔬摊',5],['小吃铺',10],['杂货店',15],['萌宠屋',0]];
+  const berry=['草莓','#ff3562','#ae1647','#ffadc0'];
+  const liquids={
+    '大白鹅':['蜂蜜','#ffa514','#ce520e','#fff275'],
+    '汽水罐':['橙汁','#ff7916','#d43f09','#ffe858'],
+    '草莓兔':berry, '草莓':berry,
+    '布丁猫':['焦糖','#db651d','#903119','#ffc065'],
+    '葡萄熊':['葡萄','#a456fa','#651a9f','#f5adff'],
+    '西瓜':['西瓜','#ff4845','#c72238','#ffafa0'],
+    '甜甜圈':['覆盆子','#fb367d','#b31553','#ffc0df'],
+    '冰淇淋':['蓝莓','#786eff','#4536ae','#b4dcff'],
+    '荷包蛋':['蛋黄','#ffac03','#ea5700','#fff974']
+  };
   const tabs=categories.map(([name],k)=>{
     const b=document.createElement('button');
     b.textContent=name;b.setAttribute('aria-controls','choices');
@@ -52,6 +64,16 @@
     button.className='flavor';button.style.setProperty('--tint',f.tint);
     button.setAttribute('aria-label',f.name);
     button.innerHTML='<img src="mochi-'+i+'.webp" draggable="false" alt=""><span>'+f.name+'</span>';
+    if(liquids[f.name]){
+      const [name,color,dark]=liquids[f.name];
+      button.title=f.name+' · '+name+'流心';
+      button.setAttribute('aria-description',name+'流心');
+      const drop='M13 3C11 8 4 12 4 19a9 9 0 0 0 18 0C22 12 15 8 13 3Z';
+      button.insertAdjacentHTML('beforeend','<svg class="drop" aria-hidden="true" viewBox="0 0 26 30">'+
+        '<path d="'+drop+'" stroke="#fffbee" stroke-width="5" stroke-linejoin="round"/>'+
+        '<path d="'+drop+'" fill="'+color+'" stroke="'+dark+'" stroke-width="2"/>'+
+        '<path d="M11 13Q7 17 9 20" stroke="white" stroke-width="3" stroke-linecap="round" fill="none"/></svg>');
+    }
     button.onclick=()=>choose(i,true);
     controls.appendChild(button);
     return button;
@@ -95,23 +117,24 @@
         if(!image.complete)image.addEventListener('load',()=>{dirty=true;request();},{once:true});
         return SugarToy.buildMesh(i).inside;
       },
-      draw({pose,stretch,grips,soft}){
+      draw({pose,stretch,grips}){
         if(!image.naturalWidth)return;
         const n=canvas.width;
         ctx.clearRect(0,0,n,n);
         ctx.save();
         ctx.translate(n*(.5+(pose[1]+stretch[0]*.5)/2.68),n*(.5-(pose[2]+stretch[1]*.5-pose[0]*.186)/2.68));
         ctx.scale(pose[3]*(1+pose[0]*.21-stretch[2]*.64),pose[3]*(1-pose[0]*.26));
-        if(soft)for(const [, , dx,dy] of grips){
-          const a=Math.atan2(-dy,dx),l=Math.hypot(dx,dy);
-          ctx.translate(dx*n*.117,-dy*n*.117);
-          ctx.rotate(a);ctx.scale(1+.29*l,1-.166*l);ctx.rotate(-a);
-        }
         ctx.drawImage(image,-n/2,-n/2,n,n);
         if(version&&shell.remaining) {
           ctx.save();
           ctx.scale(n/2.68,n/2.68);ctx.translate(-1.25,-1.36);ctx.scale(2.5/768,2.5/768);
           ctx.globalCompositeOperation='source-atop';
+          for(let i=0;i<2;i++){
+            ctx.fillStyle=i?'#ffae87dc':flavors[id].chip+'88';
+            ctx.fill(shell.peels[i]);
+            ctx.strokeStyle='#88463796';ctx.lineWidth=6;ctx.stroke(shell.peels[i]);
+            ctx.strokeStyle='#fff9d9';ctx.lineWidth=2.4;ctx.stroke(shell.peels[i]);
+          }
           ctx.strokeStyle='#502833cc';ctx.lineWidth=3.9;ctx.stroke(shell.fissures);
           ctx.translate(-1.8,-2);ctx.strokeStyle='#fffbe2ee';ctx.lineWidth=2.2;ctx.stroke(shell.fissures);
           ctx.restore();
@@ -129,7 +152,7 @@
             ctx.strokeStyle='#9a584566';ctx.lineWidth=8;ctx.stroke(shell.holes);
           }
           ctx.restore();
-          if(!soft)for(const [x,y,dx,dy] of grips){
+          for(const [x,y,dx,dy] of grips){
             const len=Math.hypot(dx,dy);
             if(len<.012)continue;
             ctx.save();ctx.scale(n/2.68,n/2.68);ctx.translate(x,.24-y);
@@ -156,6 +179,8 @@
     renderer=flatRenderer(toy);
   }
   let id=0, shell, hit, particles=[], frame=0, last=0, ratio, bounds;
+  const slimeCanvas=$('#slime'), wrapper=$('.frame'), stage=$('#stage');
+  let clay=null,syrup=null,liquid=null,lastSpill=0;
   let dirty=true, blinkTimer, blinkUntil=0, expression, finishAt=0, popAt=0;
   let pose, version=0, unit=1, originX, originY, zoom=1, lift=0;
   const pointers=new Map();
@@ -175,7 +200,7 @@
   function request(){if(!frame&&!document.hidden)frame=requestAnimationFrame(update);}
   function blink() {
     clearTimeout(blinkTimer);
-    if(reduced||(flavors[id].build&&!flavors[id].animated))return;
+    if(clay||reduced||(flavors[id].build&&!flavors[id].animated))return;
     blinkTimer=setTimeout(()=>{
       blinkUntil=performance.now()+135;request();blink();
     },rnd(3200,6300));
@@ -188,25 +213,60 @@
     pen.setTransform(ratio,0,0,ratio,0,0);
     unit=bounds.width/2.68*zoom;
     originX=bounds.left+bounds.width*.5;originY=bounds.top+bounds.height*.5+(.24-lift)*unit;
+    resizeClay();
     dirty=true;request();
   }
-  const again=document.createElement('button');
-  again.className='again';again.textContent='再捏一个';
-  again.onclick=()=>choose(id,true);
-  meter.after(again);
+  function resizeClay(){
+    if(!clay)return;
+    clay.resize((Math.min(bounds.width,innerWidth)*.5-3)/unit,(stage.clientHeight*.5-6)/unit,bounds.width,ratio);
+  }
+  function soften(){
+    clearTimeout(blinkTimer);
+    clay=new Slime(slimeCanvas,hit,flavors[id],liquid?.slice(1),lift,zoom);
+    resizeClay();
+    wrapper.classList.add('kneading');
+    slimeCanvas.hidden=false;
+    shadow.style.transform='';
+    toy.setAttribute('aria-label','揉一揉'+flavors[id].name+'的史莱姆');
+    for(const p of pointers.values()){
+      p.x0=p.x;p.y0=p.y;clay.grab(p,true);
+    }
+  }
+  const tools=document.createElement('div');
+  tools.className='tools';
+  tools.innerHTML='<button id="roundup">揉成团</button><button class="again">再捏一个</button>';
+  meter.after(tools);
+  $('.again').onclick=()=>choose(id,true);
+  $('#roundup').onclick=()=>{
+    if(!clay)return;
+    pointers.clear();clay.make();resizeClay();sfx.unlock();sfx.squish(.9);
+    dirty=true;request();
+  };
+  const layerCounts=[0,0,0];
+  let hint='';
   function showProgress(){
     const pct=shell.remaining;
-    fill.style.width=pct+'%';percent.textContent=pct+'%';meter.setAttribute('aria-valuenow',pct);
-    meter.hidden=!pct;again.hidden=!!pct;
-    instruction.textContent=!pct?'拉一拉软馅，松手回弹':
-      pct<100?'按住碎壳，拖动软馅':version?'继续按住，捏碎脆皮':'轻按出裂纹，按住捏碎';
+    layerCounts.forEach((n,k)=>fill.children[k].style.width=(100-100*n/shell.total)+'%');
+    percent.textContent=pct+'%';meter.setAttribute('aria-valuenow',pct);
+    meter.hidden=!pct;tools.hidden=!!pct;
+    const text=!pct?'拖动塑形，双指拉伸':
+      layerCounts[2]?'按住碎蜡皮，拖动拉丝':
+      layerCounts[1]?'再捏一层，露出'+(liquid?'流心':'软馅'):
+      layerCounts[0]?'再捏两层，露出'+(liquid?'流心':'软馅'):
+      version?'继续按住，逐层捏碎':liquid?liquid[0]+'流心 · 按住捏开三层蜡皮':'轻按出裂纹，按住捏碎三层蜡皮';
+    if(hint!==text){hint=text;instruction.textContent=text;}
   }
   function choose(n,pop=false) {
     const item=flavors[n];
     sfx.select(item.sound,[1.04,.96,1.1,.92,.87][n%5],item.cue);
-    $('.decals').classList.toggle('wide',!!item.build);
+    $('.decals').classList.toggle('wide',!!item.build||n===2||n===4);
     if(pop){sfx.unlock();sfx.swap();}
     pointers.clear();
+    clay=null;slimeCanvas.hidden=true;wrapper.classList.remove('kneading');
+    wrapper.style.setProperty('--toy-width',n===2?'104vw':n===4?'109vw':'116vw');
+    liquid=liquids[item.name];
+    syrup=liquid?new Syrup(liquid.slice(1)):null;lastSpill=-Infinity;
+    layerCounts.fill(0);
     particles=[];pen.clearRect(0,0,innerWidth,innerHeight);
     id=n;hit=renderer.choose(id);shell=new CandyShell(hit);
     lastHonk=-Infinity;
@@ -242,6 +302,10 @@
   }
   function animateBits(dt) {
     pen.clearRect(0,0,innerWidth,innerHeight);
+    if(syrup?.active){
+      pen.save();pen.translate(originX,originY);pen.scale(unit,-unit);
+      syrup.draw(pen,dt,clay?0:pose[0]);pen.restore();
+    }
     particles=particles.filter(p=>{
       p.t+=dt;if(p.t>=p.life)return false;
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy-=dt*(p.style===1?4.9:6.6);
@@ -279,23 +343,37 @@
     const {ox:x,oy:y}=p;
     const chunks=shell.breakAt(x,y,count);
     if(!chunks.length)return;
-    version++;dirty=true;showProgress();
-    for(const q of chunks)burst(q.x,q.y,0,count>4?3:2);
+    version++;dirty=true;
+    for(const q of chunks){
+      layerCounts[q.depth-1]++;
+      burst(q.x,q.y,0,2);
+    }
+    showProgress();
+    const hole=chunks.find(q=>q.depth===3);
+    if(hole&&syrup&&now-lastSpill>420){
+      syrup.spill(hole.x,hole.y,rnd(.87,1.22));
+      lastSpill=now;
+      if(shell.remaining)sfx.squish(.58,hole.x);
+    }
     if(!shell.remaining){
+      soften();
       sfx.finish(x);finishAt=now;
       burst(0,.32,1,72);squash.v=6.8;
       if(enabled&&navigator.vibrate)navigator.vibrate([12,32,15]);
     }else{
-      squash.v=Math.min(squash.v+2.3,6);
+      squash.v=Math.min(squash.v+1.45,4);
       sfx.crack(Math.min(count/8,1),shell.remaining/100,x,pair?'pinch':p.open?'hold':'tap');
       if(enabled&&navigator.vibrate)navigator.vibrate(count>5?13:6);
     }
     if(!p.open){p.open=true;p.x0=p.x;p.y0=p.y;}
-    p.next=now+(pair?246:192);
+    p.rounds++;
+    p.next=now+(p.rounds<3?245:pair?182:148);
   }
   function local(x,y) {return {x:(x-originX)/unit,y:(originY-y)/unit};}
   function grip(p,now) {
     p.soft=true;
+    if(clay)clay.grab(p);
+    else if(syrup&&now-lastSpill>350){syrup.spill(p.ox,p.oy,.88);lastSpill=now;}
     p.finger.grip=[p.ox,p.oy,0,0];
     p.lastStretch=now;p.lastX=p.x;p.lastY=p.y;
     if(now-finishAt>350||!finishAt)sfx.squish(.64,p.ox);
@@ -312,7 +390,7 @@
     const index=pointers.size&&pointers.values().next().value.finger===hands[0]?1:0;
     const finger=hands[index]=hand();
     const p={...pt,ox:pt.x,oy:pt.y,x0:pt.x,y0:pt.y,finger,start:now,beginForce:pressure,
-      pressure,level:0,charge:0,open:false,soft:false,next:0};
+      pressure,level:0,charge:0,open:false,soft:false,rounds:0,next:0};
     pointers.set(key,p);
     if(pointers.size===2) {
       const [a,b]=pointers.values();
@@ -329,11 +407,15 @@
   function end(key,cancel=false) {
     const p=pointers.get(key);
     if(!p)return;
+    if(clay){
+      // A fast flick can finish between two animation frames.
+      if(!cancel)clay.move([...pointers.values()],.004);
+      clay.release();
+    }
     pointers.delete(key);
     const f=p.finger;
     if(p.soft){
-      const extent=Math.hypot(f.x.value,f.y.value);
-      // Keep the existing displacement, then let the spring cross equilibrium.
+      const extent=clay?Math.hypot(p.x-p.x0,p.y-p.y0):Math.hypot(f.x.value,f.y.value);
       f.x.v*=.11;f.y.v*=.11;
       if(!cancel&&(!finishAt||performance.now()-finishAt>500))
         sfx.squish(clamp(.2+extent*.59,.2,.9),p.x,true);
@@ -347,7 +429,9 @@
   toy.addEventListener('pointerdown',e=>{
     if(e.button!==0||pointers.size>=2)return;
     const pt=local(e.clientX,e.clientY);
-    if(!hit(pt.x,pt.y)){
+    if(clay){
+      if(!clay.hit(pt.x,pt.y))return;
+    }else if(!hit(pt.x,pt.y)){
       // Move near misses just inside the material so the first cracks show.
       if(hit(pt.x*.91,pt.y*.9)){pt.x*=.91;pt.y*=.9;}
       else if(hit(pt.x*.82,pt.y-.12)){pt.x*=.82;pt.y-=.12;}
@@ -398,8 +482,11 @@
     if(!p.open){
       const stage=p.charge<.31?1:p.charge<.65?2:3;
       if(stage>p.level)etch(p,stage);
-      if(elapsed>=124&&p.charge>=1)openShell(p,pair?6:9,now,pair);
-    }else if(now>=p.next)openShell(p,4,now,pair);
+      if(elapsed>=124&&p.charge>=1)openShell(p,pair?3:5,now,pair);
+    }else if(now>=p.next){
+      // Hold to peel in depth first, then accelerate through neighbouring chips.
+      openShell(p,p.rounds<3?(pair?3:5):pair?6:Math.min(9,4+Math.floor(p.rounds/3)),now,pair);
+    }
   }
   function applyHand(f,p,dt,now) {
     let x=0,y=0,depth=0,compression=0;
@@ -408,13 +495,11 @@
       const length=Math.hypot(x,y);
       const elasticity=Math.min(1,1.37/Math.max(.01,length));
       x*=elasticity;y*=elasticity;
-      if(shell.remaining){
-        x=clamp(p.ox+x,-1.045,1.045)-p.ox;
-        y=clamp(p.oy+y,-.82,1.295)-p.oy;
-      }
+      x=clamp(p.ox+x,-1.045,1.045)-p.ox;
+      y=clamp(p.oy+y,-.82,1.295)-p.oy;
       const squish=Math.max(0,1-length*3.9);
-      depth=(shell.remaining?.42:.94)*squish;
-      compression=(shell.remaining?.11:.59)*squish;
+      depth=.42*squish;
+      compression=.11*squish;
       if(now-p.lastStretch>147&&Math.hypot(p.x-p.lastX,p.y-p.lastY)>.27){
         sfx.squish(.38,p.x);p.lastStretch=now;p.lastX=p.x;p.lastY=p.y;
       }
@@ -440,37 +525,61 @@
       pin=clamp(closing*(shell.remaining?.5:.26),0,.42);
     }
     for(const p of fingers){
-      if(!p.soft&&(p.open||!shell.remaining)){
-        if(!shell.remaining||Math.hypot(p.x-p.x0,p.y-p.y0)>.093)grip(p,now);
+      if(clay)break;
+      const shift=Math.hypot(p.x-p.x0,p.y-p.y0);
+      if(p.soft){
+        if(shift>.07)p.dragged=true;
+        // Staying on a hole opens its rim. Once a drag starts it remains a pull.
+        if(!p.dragged&&now-p.start>650){
+          p.soft=false;p.open=true;p.charge=1;p.next=now;
+        }
+      }else if(p.open&&shift>.093){
+        if(shell.exposed(p.ox,p.oy))grip(p,now);
+        else if(hit(p.x,p.y)){
+          p.ox=p.x0=p.x;p.oy=p.y0=p.y;
+          p.finger.dent[0]=p.x;p.finger.dent[1]=p.y;
+        }
       }
       if(!p.soft)press(p,now,closing,down===2);
     }
     if(down&&now-lastHonk>1230&&(!finishAt||now-finishAt>650)){
       honk(fingers[0].x,now,true);
     }
+    if(clay){
+      for(const p of fingers){
+        p.soft=true;
+        if(now-(p.lastStretch||0)>155&&Math.hypot(p.x-(p.lastX??p.x0),p.y-(p.lastY??p.y0))>.21){
+          sfx.squish(.54,p.x);p.lastStretch=now;p.lastX=p.x;p.lastY=p.y;
+        }
+      }
+      const moving=clay.move(fingers,dt);
+      if(moving||dirty)clay.draw();
+      dirty=false;
+      if(particles.length||syrup?.active)animateBits(dt);
+      if(moving||particles.length||syrup?.active||down)request();
+      return;
+    }
     const force=hands.map(f=>applyHand(f,fingers.find(p=>p.finger===f),dt,now));
-    const soft=!shell.remaining;
     const q=tick(squash,Math.max(...force),dt), pp=tick(pinch,pin,dt);
-    let scale=zoom, jump=0;
+    let scale=zoom;
     if(popAt&&now-popAt<400&&!reduced) {
       const t=(now-popAt)/1000;
       scale*=1-.28*Math.exp(-11*t)*Math.cos(19*t);
     } else popAt=0;
-    if(finishAt&&now-finishAt<630&&!reduced)jump=.12*Math.sin(Math.PI*(now-finishAt)/630);
-    const face=down?'press':(finishAt&&now-finishAt<1700?'joy':(blinkUntil>now?'blink':'smile'));
+    const face=down?'press':blinkUntil>now?'blink':'smile';
     const moving=[squash,pinch,...hands.flatMap(f=>[f.force,f.x,f.y])].some(s=>s.v!==0);
     const honking=now>=lastHonk&&now-lastHonk<callLength?Math.sin(Math.PI*(now-lastHonk)/callLength)**.64:0;
-    const unsettled=moving||!!popAt||!!jump||honking>0;
+    const unsettled=moving||!!popAt||honking>0;
     if(dirty||face!==expression||unsettled) {
       expression=face;
-      pose=[q,0,lift+jump,scale];
-      shadow.style.transform='translateY('+(-lift*560)+'%) scaleX('+(1+.17*q-.38*jump)+')';
-      renderer.draw({expression,mask:version?shell.canvas:null,version,pose,soft,honking,stretch:[0,0,pp,angle],
+      pose=[q,0,lift,scale];
+      shadow.style.transform='translateY('+(-lift*560)+'%) scaleX('+(1+.17*q)+')';
+      renderer.draw({expression,mask:version?shell.canvas:null,version,pose,honking,stretch:[0,0,pp,angle],
         one:hands[0].dent,two:hands[1].dent,grips:hands.map(f=>f.grip)});
       dirty=unsettled;
     }
-    if(particles.length)animateBits(dt);
-    if(unsettled||particles.length||face!=='smile'||down)request();
+    if(particles.length||syrup?.active)animateBits(dt);
+    if(unsettled||particles.length||syrup?.active||face!=='smile'||down)request();
   }
   choose(flavors.findIndex(item=>item.cue==='goose'));
 })();

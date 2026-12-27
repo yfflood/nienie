@@ -56,14 +56,29 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
 }
 #meter svg {position:absolute;left:-6%;height:157%;aspect-ratio:1;width:auto;rotate:-10deg;filter:drop-shadow(0 2px 0 #70303199)}
 .groove {flex:1;height:100%;border:2px solid #713934;border-radius:2rem;background:#efd9bc;box-shadow:inset 0 3px 0 #e7bc9d;overflow:hidden}
-#fill {height:100%;width:100%;border-radius:2rem;transition:width .135s ease-out;background:repeating-linear-gradient(-54deg,#fff37566 0 11px,transparent 11px 22px),linear-gradient(#ffdd2c,#ffb322);box-shadow:inset 0 3px 0 #fff7ae,inset 0 -3px 0 #f18a27}
+#fill {display:flex;flex-direction:column}
+#fill i {flex:1;width:100%;transition:width .135s ease-out;background:repeating-linear-gradient(-54deg,#fff37566 0 11px,transparent 11px 22px),linear-gradient(#fff293,#ffdf35)}
+#fill i:nth-child(2){background:repeating-linear-gradient(-54deg,#fff37566 4px 15px,transparent 15px 26px),#ffb31e}
+#fill i:nth-child(3){background:repeating-linear-gradient(-54deg,#fff37555 8px 19px,transparent 19px 30px),linear-gradient(#ff9259,#f16643)}
 #percent {font-family:'Arial Rounded MT Bold',ui-rounded,Arial,sans-serif;text-align:center;min-width:3.05em;margin-left:.26em;font-weight:1000;font-size:clamp(1rem,2.4vh,1.42rem);letter-spacing:-.03em;-webkit-text-stroke:.045em}
 .arena {position:absolute;inset:var(--head) 0 calc(var(--low) + var(--pick) * 1.14 + 4.5vh + var(--extra));display:flex;flex-direction:column;align-items:center}
 #stage {width:100%;flex:1;min-height:0;display:grid;place-content:center;place-items:center;container-type:size}
-.frame {position:relative;flex:none;width:min(99vw,62vh,740px);width:min(104vw,107cqh,756px);aspect-ratio:1;grid-area:1/1;align-self:center;justify-self:center;top:-2.6%;pointer-events:none}
+.frame {position:relative;flex:none;width:min(113vw,69vh,850px);width:min(var(--toy-width,116vw),116cqh,850px);aspect-ratio:1;grid-area:1/1;align-self:center;justify-self:center;top:-1.3%;pointer-events:none}
 .shadow {position:absolute;left:18%;top:89.8%;width:64%;height:6%;background:radial-gradient(ellipse,#4f9bc289 0%,#5eabcc66 36%,#4ca7cc29 63%,transparent 72%);border-radius:50%;filter:blur(2.4px)}
 #toy {display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;pointer-events:auto;outline:none;cursor:grab;border-radius:20%}
 #toy:active {cursor:grabbing}
+#slime {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.kneading #toy {opacity:0;border-radius:0}
+.kneading .shadow {opacity:.52;top:88%}
+.kneading .decals {opacity:.64}
+.kneading #toy {transition:opacity .28s}
+.kneading #slime {animation:melt .42s ease-out}
+@keyframes melt {
+  from {opacity:0;transform:translateY(4%) scale(1.03,.9)}
+  48% {opacity:1;transform:translateY(-1%) scale(.98,1.02)}
+  80% {transform:scale(1.007,.994)}
+  to {opacity:1;transform:none}
+}
 .decals {position:absolute;inset:0}
 .pop {position:absolute;aspect-ratio:1;height:auto;animation:float 2.5s ease-in-out infinite alternate;color:white;overflow:visible}
 .pop.a,.pop.b {filter:drop-shadow(0px 3px 0 #4a83ba40)}
@@ -85,6 +100,7 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
 #groups button:active {scale:.96}
 #groups button::before {content:'';position:absolute;inset:-6px 0}
 .flavor span {pointer-events:none}
+.flavor .drop {position:absolute;width:27%;left:-6%;top:-8%;height:auto;filter:drop-shadow(0 1px 0 #8c371f66)}
 .flavor {
   position:relative;width:var(--pick);height:calc(var(--pick) * 1.1);
   border-radius:24%;border:var(--edge) solid var(--ink);
@@ -128,7 +144,7 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
   #percent {font-size:clamp(.93rem,2vh,1.25rem)}
   .groove {border-width:1.7px}
   .arena {bottom:calc(var(--low) + var(--pick) * 1.25 + 4.8vh + var(--extra))}
-  .frame {width:min(103vw,62vh);width:min(103vw,107cqh);top:-1%}
+  .frame {width:min(114vw,68vh);width:min(var(--toy-width,116vw),116cqh);top:-.8%}
   .pop.a {left:8%;top:27%}.pop.b {right:8%;top:36%}.pop.e{left:6.5%}.pop.f{left:3.5%}
   .tip {font-size:clamp(1rem,2.3vh,1.25rem)}
   #choices {gap:2vw}
@@ -153,16 +169,24 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
   .tip {font-size:.9rem}
   .sky .cloud {width:20vw}
 }
-.wide .a {top:14%;left:7%}
-.wide .b {top:21%;right:6.5%}
+.wide .a {top:14%;left:10%}
+.wide .b {top:21%;right:10%}
 .wide .c {right:13%;top:11%}
 .wide .d {right:8%;top:7%}
-.wide .e {top:78%;left:6.5%}
-.wide .f {top:73%;left:3%}
+.wide .e {top:78%;left:9.5%}
+.wide .f {top:73%;left:7%}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 [hidden] {display:none!important}
-.again {position:absolute;top:calc(var(--pad) + var(--ctl) / 2);left:50%;translate:-50% -50%;display:flex;align-items:center;justify-content:center;gap:.2em;border:var(--edge) solid var(--ink);background:#ffdd4c;box-shadow:inset 0 -4px #ffb131,0 3px var(--ink),0 6px #409cc157;height:calc(var(--barH) * 1.16);padding:0 1.2em .15em;border-radius:3em;font-size:clamp(1rem,2.18vh,1.35rem);font-weight:900;letter-spacing:.08em;z-index:3}
-.again:active {transform:translateY(2px)}
+.tools {position:absolute;top:calc(var(--pad) + var(--ctl) / 2);left:50%;translate:-50% -50%;display:flex;gap:clamp(10px,1.5vw,20px);z-index:3}
+.tools button {white-space:nowrap;border:var(--edge) solid var(--ink);background:#ffdd4c;box-shadow:inset 0 -4px #ffb131,0 3px var(--ink),0 6px #409cc157;height:calc(var(--barH) * 1.16);padding:0 .9em .15em;border-radius:3em;font-size:clamp(.95rem,2.18vh,1.29rem);font-weight:900;letter-spacing:.055em}
+#roundup {background:#fff9e9;box-shadow:inset 0 -4px #f3d3bb,0 3px var(--ink),0 6px #409cc157}
+.tools button:active {transform:translateY(2px)}
 @media(max-aspect-ratio:1/1),(max-width:740px) and (min-height:550px) {
-  .again {top:calc(var(--pad) + var(--ctl) + 5vh + var(--barH)/2)}
+  .tools {top:calc(var(--pad) + var(--ctl) + 5vh + var(--barH)/2)}
+  .pop.a{left:10%}.pop.b{right:10%}.pop.e{left:10%}.pop.f{left:8%}
+  .tip {font-size:clamp(.91rem,min(4.95vw,2.3vh),1.25rem)}
+}
+@media(max-height:549px) and (orientation:landscape) {
+  .tools {gap:8px}
+  .tools button {font-size:.87rem;padding-inline:.78em}
 }

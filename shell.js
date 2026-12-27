@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const SIZE = 768, SCALE = SIZE / 2.5;
+  const SIZE = 768, SCALE = SIZE / 2.5, LAYERS = 3;
   const point = (x, y) => ({ x, y });
   const pixel = (x, y) => point((x + 1.25) * SCALE, (1.6 - y) * SCALE);
   const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -13,7 +13,7 @@
   // Best-candidate sampling keeps the chips irregular without a lot of slivers.
   function seeds(inside) {
     const cells = [];
-    for (let i = 0; i < 82; i++) {
+    for (let i = 0; i < 112; i++) {
       let best, score = -1, valid = 0;
       for (let j = 0; j < 300 && valid < 12; j++) {
         const p = point(Math.random() * SIZE, Math.random() * SIZE);
@@ -23,7 +23,7 @@
         for (const cell of cells) d = Math.min(d, distance2(p, cell));
         if (d > score) { best = p; score = d; }
       }
-      if (best) cells.push(best);
+      if (best) cells.push({ ...best, depth: 0 });
     }
     return cells;
   }
@@ -94,7 +94,13 @@
     return [...edges.values()].filter(e => e.right);
   }
 
-  // Keep the cracks on individual chips so they go away with the sugar.
+  function contains(ctx, cell, p) {
+    const [l, t, r, b] = cell.box;
+    return p.x >= l && p.x <= r && p.y >= t && p.y <= b &&
+      ctx.isPointInPath(cell.path, p.x, p.y);
+  }
+
+  // Each chip keeps only the cracks on its current wax face.
   // Split a stroke at the jagged border, including concave corners.
   function etch(ctx, cells, a, b, key) {
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -134,13 +140,13 @@
     for (const ray of mark.rays) {
       if (mark.level > 1) {
         const angle = ray.angle + (Math.random() < .5 ? -.79 : .79);
-        const joint = step(ray.tip, angle, 10 + 9 * Math.random(), 'branches');
-        step(joint, angle + Math.random() - .5, 9 + 15 * Math.random(), 'branches');
+        const joint = step(ray.tip, angle, 8 + 7 * Math.random(), 'branches');
+        step(joint, angle + Math.random() - .5, 7 + 12 * Math.random(), 'branches');
       }
       if (mark.level > 1) ray.angle += (Math.random() - .5) * .65;
       const bend = Math.random() < .5 ? -.42 : .42;
       for (const angle of [ray.angle + bend * .4, ray.angle - bend, ray.angle + bend * .6]) {
-        const length = mark.level === 1 ? 11 + 22 * Math.random() : 9 + 13 * Math.random();
+        const length = mark.level === 1 ? 9 + 17 * Math.random() : 7 + 10 * Math.random();
         ray.tip = step(ray.tip, angle, length, mark.level < 3 ? 'rays' : 'branches');
       }
     }
@@ -153,24 +159,38 @@
       this.ctx = this.canvas.getContext('2d', { alpha: false });
       this.live = seeds(inside);
       this.total = this.live.length;
+      this.units = this.total * LAYERS;
       this.edges = tessellate(this.live);
-      this.holes = new Path2D();
+      // Nested masks. A chip enters one additional path per break.
+      this.peels = Array.from({ length: LAYERS }, () => new Path2D());
+      this.holes = this.peels[LAYERS - 1];
       this.fissures = new Path2D();
       this.marks = [];
       this.remaining = 100;
     }
 
-    exposed(x, y) {
-      if (!this.remaining) return true;
+    depthAt(x, y) {
+      if (!this.remaining) return LAYERS;
+      if (this.remaining === 100) return 0;
       const p = pixel(x, y);
-      return this.remaining < 100 && this.ctx.isPointInPath(this.holes, p.x, p.y);
+      for (let i = LAYERS; i > 0; i--) {
+        if (this.ctx.isPointInPath(this.peels[i - 1], p.x, p.y)) return i;
+      }
+      return 0;
+    }
+
+    exposed(x, y) {
+      return this.depthAt(x, y) === LAYERS;
     }
 
     crackAt(x, y, level = 1) {
       if (this.exposed(x, y)) return false;
       const tap = pixel(x, y);
-      let mark, best = 49 ** 2;
+      const cell = this.live.find(c => contains(this.ctx, c, tap));
+      if (!cell) return false;
+      let mark, best = 38 ** 2;
       for (const candidate of this.marks) {
+        if (candidate.cell !== cell) continue;
         const d = distance2(candidate, tap);
         if (d < best) { best = d; mark = candidate; }
       }
@@ -179,14 +199,15 @@
         const rays = Array.from({ length: 6 }, (_, i) => ({
           angle: start + (i + Math.random() * .45) * Math.PI / 3, tip: tap
         }));
-        mark = { ...tap, level: 0, rays };
+        mark = { ...tap, cell, depth: cell.depth, level: 0, rays };
         this.marks.push(mark);
       }
       level = Math.min(3, level);
       if (level <= mark.level) return false;
+      const surface = this.live.filter(c => c.depth === mark.depth);
       while (mark.level < level) {
         mark.level++;
-        grow(this.ctx, this.live, mark);
+        grow(this.ctx, surface, mark);
       }
       this.paint();
       return true;
@@ -196,20 +217,24 @@
       if (!this.live.length || !(count > 0)) return [];
       const tap = pixel(x, y);
       this.live.sort((a, b) => distance2(a, tap) - distance2(b, tap));
-      if (!this.exposed(x, y) && !this.ctx.isPointInPath(this.live[0].path, tap.x, tap.y)) {
-        const index = this.live.findIndex(cell => this.ctx.isPointInPath(cell.path, tap.x, tap.y));
+      if (!this.exposed(x, y) && !contains(this.ctx, this.live[0], tap)) {
+        const index = this.live.findIndex(cell => contains(this.ctx, cell, tap));
         if (index > 0) this.live.unshift(...this.live.splice(index, 1));
       }
-      const chips = this.live.splice(0, this.live.length - count <= 2 ? this.live.length : count);
+      const chips = this.live.slice(0, count);
       for (const cell of chips) {
-        cell.gone = true;
-        line(this.holes, cell.border);
-        this.holes.closePath();
+        const path = this.peels[cell.depth++];
+        line(path, cell.border);
+        path.closePath();
+        cell.rays = cell.branches = null;
       }
-      this.remaining = Math.round(100 * this.live.length / this.total);
-      this.marks = this.marks.filter(p => !this.ctx.isPointInPath(this.holes, p.x, p.y));
+      this.live = this.live.filter(c => c.depth < LAYERS);
+      this.units -= chips.length;
+      const pct = Math.round(100 * this.units / (this.total * LAYERS));
+      this.remaining = this.units ? Math.max(1, Math.min(99, pct)) : 0;
+      this.marks = this.marks.filter(m => m.cell.depth === m.depth);
       this.paint();
-      return chips.map(p => point(p.x / SCALE - 1.25, 1.6 - p.y / SCALE));
+      return chips.map(p => ({ x: p.x / SCALE - 1.25, y: 1.6 - p.y / SCALE, depth: p.depth }));
     }
 
     paint() {
@@ -218,7 +243,8 @@
       ctx.fillRect(0, 0, SIZE, SIZE);
       this.fissures = new Path2D();
       if (!this.remaining) return;
-      const rim = new Path2D(), cracks = new Path2D(), hairlines = new Path2D();
+      const rims = this.peels.map(() => null);
+      const cracks = new Path2D(), hairlines = new Path2D();
       const rays = new Path2D();
       const trace = (layer, points) => {
         line(layer, points);
@@ -229,11 +255,13 @@
         if (cell.branches) for (const points of cell.branches) trace(cracks, points);
       }
       for (const { left, right, points, length, kink } of this.edges) {
-        if (left.gone !== right.gone) {
-          line(rim, points);
-        } else if (!left.gone) {
-          const from = points[0].cells.some(c => c.gone);
-          const to = points[4].cells.some(c => c.gone);
+        if (left.depth !== right.depth) {
+          const layer = Math.max(left.depth, right.depth) - 1;
+          if (!rims[layer]) rims[layer] = new Path2D();
+          line(rims[layer], points);
+        } else if (left.depth < LAYERS) {
+          const from = points[0].cells.some(c => c.depth > left.depth);
+          const to = points[4].cells.some(c => c.depth > left.depth);
           if (!from && !to) continue;
           const p = from ? points : points.slice().reverse();
           trace(cracks, from && to ? p : p.slice(0, 3));
@@ -245,7 +273,11 @@
         }
       }
 
-      // Add G shadows and B glints once per layer, even on repeated presses.
+      // R encodes peeled depth (0, 85, 170, 255). G and B store shading.
+      for (let i = 0; i < LAYERS; i++) {
+        ctx.fillStyle = ['#550000', '#aa0000', '#ff0000'][i];
+        ctx.fill(this.peels[i]);
+      }
       ctx.save();
       ctx.lineCap = ctx.lineJoin = 'round';
       ctx.globalCompositeOperation = 'lighter';
@@ -260,21 +292,20 @@
       stroke(cracks, 1.5, '#0000df', -1.1, -1.6);
       stroke(rays, 3.9, '#00f200');
       stroke(rays, 2.4, '#0000df', -1.8, -2.1);
-      // R = exposed filling. Paint over all traces inside the broken area.
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = '#f00';
-      ctx.fill(this.holes);
-      ctx.globalCompositeOperation = 'lighter';
-      stroke(rim, 3.5, '#00ac00');
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.save();
-      ctx.clip(this.holes);
-      stroke(rim, 15, '#003300', 1.5, 2.7);
-      stroke(rim, 8, '#005200', 1, 1.5);
-      ctx.restore();
-      stroke(rim, 2.6, '#0000f0', -1.6, -2.2);
-      stroke(rim, 1.4, '#000066', 1.3, 1.5);
+      // The cast shadow sits inside the lower surface at every wax step.
+      for (let i = 0; i < LAYERS; i++) {
+        const rim = rims[i];
+        if (!rim) continue;
+        stroke(rim, 3.1 + i * .25, '#00ac00');
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.save();
+        ctx.clip(this.peels[i]);
+        stroke(rim, 11 + i * 2, '#003300', 1.5, 2.7);
+        stroke(rim, 6 + i, '#005200', 1, 1.5);
+        ctx.restore();
+        stroke(rim, 2.6, '#0000f0', -1.6, -2.2);
+        stroke(rim, 1.4, '#000066', 1.3, 1.5);
+      }
       ctx.restore();
     }
   };

@@ -6,8 +6,8 @@ window.SugarToy = (() => {
     precision highp float;
     attribute vec3 position, normal;
     attribute vec4 color;
-    uniform vec4 touch1, touch2, stretch, pose, pullA, pullB, ribbon;
-    uniform float soft, honking;
+    uniform vec4 touch1, touch2, stretch, pose, ribbon;
+    uniform float honking;
     varying vec3 vPoint, vNormal;
     varying vec4 vColor;
     vec3 dent(vec3 p, vec4 touch) {
@@ -15,21 +15,6 @@ window.SugarToy = (() => {
       float influence = exp(-dot(d,d)*touch.w);
       float w = influence * touch.z;
       return vec3(d * (-.46*w), -.32*w);
-    }
-    // Drag material near the contact with the finger, leaving the far side
-    // anchored. The tail narrows perpendicular to the direction of tension.
-    vec3 tug(vec3 p,vec4 grip){
-      float l=length(grip.zw);
-      if(l<.001)return vec3(0.);
-      vec2 axis=grip.zw/l, side=vec2(-axis.y,axis.x);
-      vec2 d=p.xy-grip.xy;
-      float u=dot(d,axis), v=dot(d,side);
-      float weight=exp(-2.12*v*v-u*u*(u<0.?2.44:.87));
-      return vec3(grip.zw*.97-side*v*min(.44,.46*l),-.29*l*p.z)*weight;
-    }
-    float limitAxis(float v,float edge,float room){
-      float excess=max(0.,abs(v)-edge);
-      return sign(v)*(min(abs(v),edge)+room*excess/(room+excess));
     }
     vec3 deform(vec3 p) {
       // Pull a short bridge of filling out over the still-solid shell. Its
@@ -59,11 +44,6 @@ window.SugarToy = (() => {
       q.x*=1.+.22*pose.x;
       q.y-=pose.x*(.24*(q.y+.74));
       q.z*=1.+pose.x*.16;
-      if(soft>.5){
-        q+=tug(p,pullA)+tug(p,pullB);
-        q.x=limitAxis(q.x,1.04,.222);
-        q.y=.24+limitAxis(q.y-.24,1.11,.153);
-      }
       return q;
     }
     void main() {
@@ -80,7 +60,7 @@ window.SugarToy = (() => {
     precision highp float;
     varying vec3 vPoint, vNormal;
     varying vec4 vColor;
-    uniform vec3 centerTint;
+    uniform vec3 centerTint, waxTint;
     uniform sampler2D face, cracks, sprinkles;
     uniform float damage, printed;
     uniform vec4 ribbon;
@@ -99,8 +79,13 @@ window.SugarToy = (() => {
       ao=ao>1.5?ao-2.:ao;
       vec3 base = vColor.rgb;
       vec4 sugar = texture2D(sprinkles,st);
+      float peel1=smoothstep(.10,.28,chip.r), peel2=smoothstep(.46,.62,chip.r);
+      float open=smoothstep(.79,.96,chip.r);
       vec3 center = mix(centerTint,sugar.rgb,sugar.a);
-      base=mix(base,center,chip.r*mix(.13,1.,mainMat));
+      vec3 wax1=mix(mix(base,waxTint,.46),vec3(1.,.74,.64),.34);
+      vec3 wax2=mix(centerTint,vec3(1.,.58,.45),.51);
+      base=mix(base,mix(wax1,wax2,peel2),peel1);
+      base=mix(base,center,open);
       float tilt=dot(N,normalize(vec3(-.47,.7,.56)));
       float rim = pow(1.-max(0.,N.z),2.);
       float front = smoothstep(-.8,.95,tilt);
@@ -114,9 +99,9 @@ window.SugarToy = (() => {
       col=mix(col,vec3(1.,.91,.84),.44*rim);
       col*=mix(vec3(.74,.49,.49),vec3(1.),ao);
       // The face is a decal under the clear glaze.
-      float decal = paint.a * body * step(0.,vPoint.z) * (1.-printed*chip.r);
+      float decal = paint.a * body * step(0.,vPoint.z) * (1.-printed*peel1);
       col=mix(col,paint.rgb*(.78+.22*front),decal);
-      float gloss=(.11+.89*(1.-chip.r))*ao*(1.-.94*decal);
+      float gloss=(1.-.31*peel1-.28*peel2+.45*open)*ao*(1.-.94*decal);
       // Wide studio lights and narrow glints on the hard candy.
       float shine=.44*lobe(N, vec3(-.59,.84,.85),17.);
       shine+=.63*lobe(N,vec3(-.63,.88,.82),124.);
@@ -135,7 +120,7 @@ window.SugarToy = (() => {
       vec3 noise=fract(floor(st.xyx*1021.)*.1031);
       noise+=dot(noise,noise.yzx+33.33);
       float grain=fract((noise.x+noise.y)*noise.z);
-      col+=(grain-.5)*(.023+chip.r*.053)*(1.-decal);
+      col+=(grain-.5)*(.023+(peel1-open)*.065)*(1.-decal);
       gl_FragColor=vec4(col,1.);
     }`;
 
@@ -257,7 +242,7 @@ window.SugarToy = (() => {
     gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
     const un = {};
-    for(const key of ['face','cracks','sprinkles','centerTint','touch1','touch2','pose','stretch','damage','printed','pullA','pullB','ribbon','soft','honking'])
+    for(const key of ['face','cracks','sprinkles','centerTint','waxTint','touch1','touch2','pose','stretch','damage','printed','ribbon','honking'])
       un[key]=gl.getUniformLocation(prog,key);
     const tex=[];
     function upload(i,img) {
@@ -305,11 +290,12 @@ window.SugarToy = (() => {
       gl.bufferData(gl.ARRAY_BUFFER,model.vertices,gl.STATIC_DRAW);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);
       gl.uniform3fv(un.centerTint,rgb(flavors[n].core));
+      gl.uniform3fv(un.waxTint,rgb(flavors[n].chip));
       gl.uniform1f(un.printed,flavors[n].build&&!flavors[n].keepPaint?1:0);
       return model.inside;
     }
     const zero=[0,0,0,0];
-    function draw({expression='smile',mask=null,version=0,pose=[0,0,0,1],stretch=zero,one=zero,two=zero,grips=[zero,zero],soft=false,honking=0}={}) {
+    function draw({expression='smile',mask=null,version=0,pose=[0,0,0,1],stretch=zero,one=zero,two=zero,grips=[zero,zero],honking=0}={}) {
       if(lastFace!==expression) {
         paintFace(face,id,expression);upload(0,face.canvas);lastFace=expression;
       }
@@ -317,13 +303,12 @@ window.SugarToy = (() => {
       gl.uniform1f(un.damage,mask?1:0);
       gl.uniform4fv(un.pose,pose);gl.uniform4fv(un.stretch,stretch);
       gl.uniform4fv(un.touch1,one);gl.uniform4fv(un.touch2,two);
-      gl.uniform4fv(un.pullA,grips[0]);gl.uniform4fv(un.pullB,grips[1]);
-      gl.uniform4fv(un.ribbon,zero);gl.uniform1f(un.soft,soft?1:0);
+      gl.uniform4fv(un.ribbon,zero);
       gl.uniform1f(un.honking,honking);
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.drawElements(gl.TRIANGLES,model.indices.length,gl.UNSIGNED_SHORT,0);
-      if(!soft&&grips.some(g=>hypot(g[2],g[3])>.012)) {
+      if(grips.some(g=>hypot(g[2],g[3])>.012)) {
         bind(extraBuffers);
         for(const g of grips)if(hypot(g[2],g[3])>.012){
           const startX=g[0]*(1+.22*pose[0]),startY=g[1]-.24*(g[1]+.74)*pose[0];
