@@ -103,27 +103,58 @@ window.PickApart=(()=>{
       this.dirty=true;
       this.notify(this,b);
     }
-    carry(b,now,dt,tray,slope){
-      if(this.overhead)return;
-      const p=b.hands[0],f=b.free;
+    track(p,now){
+      // Estimate the actual stroke, independent of rendering speed and of
+      // how far the sprite still has to catch up with the finger.
       const dx=p.x-p.lastX,dy=p.y-p.lastY;
-      const moved=Math.hypot(dx,dy)>.002;
-      if(moved){
-        if(Math.hypot(p.x-p.sx,p.y-p.sy)>.048)p.pulled=true;
-        p.lastX=p.x;p.lastY=p.y;
-        if(p.pulled&&!b.mark)b.waitUntil=now+170;
+      if(Math.hypot(dx,dy)<.002)return;
+      const dt=clamp((now-p.motionTime)/1000,.007,.1),gain=1-Math.exp(-dt*32);
+      if(now-p.motionTime>90)p.speedX=p.speedY=0;
+      p.speedX+=(clamp(dx/dt,-8,8)-p.speedX)*gain;
+      p.speedY+=(clamp(dy/dt,-8,8)-p.speedY)*gain;
+      p.motionTime=now;p.lastX=p.x;p.lastY=p.y;
+      if(Math.hypot(p.x-p.sx,p.y-p.sy)>.042)p.pulled=true;
+    }
+    carry(b,now,dt,tray,release=false){
+      const p=b.hands[0],f=b.free;
+      this.track(p,now);
+      if(!p.pulled&&!p.haul)return;
+      const x=p.bx+p.x-p.sx,y=p.by+p.y-p.sy;
+      const gain=release?1:1-Math.exp(-dt*63);
+      if(this.overhead){
+        const side=1.03-b.r,depth=.96-b.r;
+        b.x=f.x+=(clamp(x,-side,side)-f.x)*gain;
+        b.y=f.y+=(clamp(y,.24-depth,.24+depth)-f.y)*gain;
+      }else{
+        // Invert the tabletop projection at the grasped point. Pulling
+        // above the far rim adds height, not extra travel into the table.
+        const rest=tray.floor+f.r;
+        const depth=tray.desk.depth-f.length*.65;
+        const onDesk=clamp((rest-y)/f.slope,-depth,depth);
+        // High lifts keep their original row. A drop from the air shouldn't
+        // always land at the back of the desk, on top of the next socket.
+        const lift=clamp((y-tray.floor-tray.desk.halfDepth-.025)/.35,0,1);
+        const z=onDesk+(p.startZ-onDesk)*lift*lift*(3-2*lift);
+        f.z+=(z-f.z)*gain;
+        f.scale=tray.desk.scale(f.z);
+        const limit=tray.reach.side-.65*f.width;
+        const contact=rest-f.slope*f.z;
+        const hover=release?0:.026;
+        b.x+=(clamp(x,-limit,limit)-b.x)*gain;
+        b.y+=(clamp(y,contact,tray.reach.top-.65*f.r)+hover-b.y)*gain;
+        f.x=b.x/f.scale;f.y=b.y+f.slope*f.z;
       }
-      const grow=clamp((now-b.liftAt)/155,0,1);
-      const rise=(tray.slow?.029:.062)*grow;
-      const side=tray.reach.side-b.r*.65;
-      const targetX=clamp(p.bx+p.x-p.sx,-side,side);
-      const targetY=clamp(p.by+p.y-p.sy+rise,tray.floor+b.r,tray.reach.top-b.r*.65);
-      const gain=1-Math.exp(-dt*51);
-      const sx=(targetX/f.scale-f.x)*gain,sy=(targetY+slope*f.z-f.y)*gain;
-      f.vx+=(clamp(sx/dt,-4,4)-f.vx)*gain;
-      f.vy+=(clamp(sy/dt,-7,6)-f.vy)*gain;
-      f.x+=sx;f.y+=sy;
-      b.x=f.x*f.scale;b.y=f.y-slope*f.z;
+      f.vx=f.vy=f.vz=0;
+      if(!release)return;
+      // Static friction holds a deliberate placement. Only the last quick
+      // part of a flick can become sliding momentum.
+      const keep=clamp(1-(now-p.motionTime-16)/66,0,1);
+      const speed=Math.hypot(p.speedX,p.speedY);
+      const impulse=keep*Math.min(.61,3.3/Math.max(.01,speed))*clamp((speed-1.15)/1.4,0,1);
+      f.vx=p.speedX*impulse/f.scale;
+      if(this.overhead)f.vy=p.speedY*impulse;
+      else if(f.y>tray.floor+f.r+.015)f.vy=p.speedY*impulse;
+      else f.vz=-p.speedY*impulse/f.slope;
     }
     draw(){
       if(!this.dirty||this.overhead)return;

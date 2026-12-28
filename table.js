@@ -151,5 +151,59 @@ window.PastryBoard=(()=>{
     c.fillStyle=shade;c.fillRect(-1.05,-.98,2.1,1.96);
     c.restore();
   }
-  return {paint,overhead};
+  // The table's footprint uses the same perspective as the loose pieces.
+  // Offsetting each side along its normal keeps the inlay parallel to it.
+  function desk(canvas,unit,halfWidth,halfDepth){
+    views.delete(canvas);
+    const c=canvas.getContext('2d'),{width,height}=canvas;
+    c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,width,height);
+    c.setTransform(unit,0,0,unit,width*.5,height*.5);
+    const slope=.105*halfWidth/.76,normal=Math.hypot(1,slope);
+    const span=halfWidth+slope*halfDepth;
+    function outline(inset,drop=0){
+      const d=halfDepth-inset,w=halfWidth-normal*inset;
+      const a=w-d*slope,b=w+d*slope,r=.135-inset;
+      const top=drop-d,front=drop+d;
+      c.beginPath();c.moveTo(0,top);
+      c.arcTo(a,top,b,front,r);c.arcTo(b,front,-b,front,r);
+      c.arcTo(-b,front,-a,top,r);c.arcTo(-a,top,a,top,r);
+      c.closePath();
+    }
+    const grad=(axis,colors)=>{
+      const g=c.createLinearGradient(...axis);
+      for(const [stop,color] of colors)g.addColorStop(stop,color);
+      return g;
+    };
+    const fill=(inset,drop,color)=>{
+      outline(inset,drop);c.fillStyle=color;c.fill();
+    };
+    const across=[-span,0,span,0];
+    topWood??=maple();
+    // Contact shadow, bevelled underside and a solid band of end grain.
+    for(let i=0;i<7;i++)fill(.004+i*.003,.124-i*.008,'#4233520a');
+    fill(.012,.075,'#a45332');
+    fill(.003,.062,'#cc7439');
+    fill(0,.052,grad(across,[[0,'#eb924b'],[.08,'#ffc477'],[.3,'#ffb568'],
+      [.72,'#e58942'],[.95,'#d57338'],[1,'#ffc275']]));
+    c.save();c.clip();
+    c.globalCompositeOperation='multiply';c.globalAlpha=.52;
+    c.drawImage(topWood,-span,halfDepth-.054,span*2,.142);
+    c.restore();
+    // The upper rounded edge catches a thin highlight above the side wall.
+    fill(0,.026,grad(across,[[0,'#ffb55b'],[.22,'#ffdc92'],[.74,'#f89947'],[1,'#ffcd86']]));
+    fill(0,0,grad(across,[[0,'#ffe498'],[.18,'#fffdda'],[.54,'#ffedae'],[.84,'#ffd08a'],[1,'#fff3ca']]));
+    outline(.014);c.clip();
+    c.drawImage(topWood,-span,-halfDepth,2*span,2*halfDepth);
+    c.fillStyle=grad([-span,-halfDepth,span*.92,halfDepth],
+      [[0,'#fffde0a3'],[.28,'#fff7c844'],[.7,'#ec9b3921'],[1,'#cc632333']]);
+    c.fillRect(-span,-halfDepth,span*2,halfDepth*2);
+    c.fillStyle=grad([0,-halfDepth,0,halfDepth],[[0,'#b0581c95'],[.034,'#d4803321'],
+      [.14,'#fffbd527'],[.81,'#ffe9be08'],[.98,'#d278303c'],[1,'#ffeaac83']]);
+    c.fillRect(-span,-halfDepth,span*2,halfDepth*2);
+    for(const [offset,color] of [[.005,'#fffadbce'],[-.004,'#bd672c77']]){
+      outline(.057,offset);c.lineWidth=.009;c.strokeStyle=color;c.stroke();
+    }
+    c.restore();
+  }
+  return {paint,overhead,desk};
 })();

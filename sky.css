@@ -94,6 +94,7 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
 .tip.parts {font-size:min(4.45vw,1.18rem);gap:.5em}
 .frame.overhead #toy,.frame.overhead .shadow {opacity:0!important}
 .frame.overhead #toy {border-radius:0}
+.frame.workbench:not(.overhead) {width:min(102vw,97cqh,800px);top:-8.6%}
 @media(max-width:550px) {#instruction {font-size:min(1em,4.6vw);letter-spacing:.02em}}
 #shelf {position:absolute;left:0;right:0;bottom:var(--low);display:flex;align-items:center;flex-direction:column-reverse;gap:var(--tab-gap);z-index:3;touch-action:none}
 #shelf button{touch-action:none}

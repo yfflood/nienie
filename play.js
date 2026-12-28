@@ -223,8 +223,7 @@
     tray.spread(enable);
     wrapper.classList.toggle('overhead',enable);
     orbit.hidden=enable;
-    if(enable)PastryBoard.overhead(board,toy.width);
-    else PastryBoard.paint(board,toy.width,zoom,lift,baseY,sideLimit);
+    measure();
     sfx.unlock();sfx.swap();showHint();dirty=true;request();
   }
   arrange.onclick=()=>spreadPieces(!tray.mount.overhead);
@@ -297,6 +296,37 @@
       blinkUntil=performance.now()+135;request();blink();
     },rnd(3200,6300));
   }
+  function layTable(){
+    board.style.cssText='';
+    if(tray?.mount?.overhead){
+      PastryBoard.overhead(board,toy.width);
+      return;
+    }
+    if(tray?.mount){
+      const menu=groups.getBoundingClientRect();
+      const space=menu.right<originX?(originX-menu.right-5)/unit:reach.side;
+      const desk=PearlTray.worktop(space);
+      // Leave space for the front bevel above the controls. The underside
+      // of the parent no longer determines how far a key can slide.
+      baseY=Math.max(-1.04,(originY-stage.getBoundingClientRect().bottom)/unit+desk.halfDepth+.145);
+      sideLimit=desk.halfWidth;
+      const width=2*(desk.front+.045)*unit,height=2*(desk.halfDepth+.15)*unit;
+      board.style.width=width+'px';board.style.height=height+'px';
+      board.style.left=(bounds.width-width)*.5+'px';
+      board.style.top=(originY-bounds.top-baseY*unit-height*.5)+'px';
+      board.width=Math.round(width*ratio);board.height=Math.round(height*ratio);
+      PastryBoard.desk(board,unit*ratio,sideLimit,desk.halfDepth);
+      tray.setTable(baseY,sideLimit,impact,reach,desk);
+      return;
+    }
+    // Enlarge the round board toward the back, keeping its front lip
+    // clear of the tool row and the original contact area on the wood.
+    const sx=Math.min(1.32,(innerWidth*.5-3)/(sideLimit*unit));
+    board.style.transformOrigin='50% '+(originY-bounds.top+(.19-baseY)*unit)+'px';
+    board.style.transform='scale('+sx+',1.26)';
+    PastryBoard.paint(board,toy.width,zoom,lift,baseY,sideLimit);
+    tray?.setTable(baseY,sideLimit,impact,reach);
+  }
   function measure() {
     bounds=toy.getBoundingClientRect();
     ratio=Math.min(2,devicePixelRatio||1);
@@ -321,9 +351,7 @@
     slimeCanvas.style.left=(bounds.width-width)*.5+'px';
     slimeCanvas.style.top=(bounds.height-height)*.5+'px';
     boardDepth=.19;
-    if(tray?.mount?.overhead)PastryBoard.overhead(board,toy.width);
-    else PastryBoard.paint(board,toy.width,zoom,lift,baseY,sideLimit);
-    tray?.setTable(baseY,sideLimit,impact,reach);
+    layTable();
     tray?.resize(toy.width,width/bounds.width,height/bounds.height);
     resizeClay();
     body?.resize(baseY,sideLimit);
@@ -392,8 +420,8 @@
   }
   function pullHint(){
     const {removed,keys}=tray.mount,n=removed.length;
-    if(tray.mount.overhead)return tray.done<n?'长按捏碎 · 已捏 '+tray.done+'/'+n:'拖动软馅翻折';
-    if(!n)return keys?'轻点抠下按键，长按捏碎':'轻点剥玉米，长按捏碎';
+    if(tray.mount.overhead)return tray.done<n?'拖动摆放 · 长按捏碎':'拖动软馅翻折';
+    if(!n)return keys?'抠下按键，拖到桌上摆放':'剥下玉米粒，拖到桌上摆放';
     if(!tray.remaining)return '逐个揉捏，提起往下甩';
     if(n===tray.total)return '已捏 '+tray.done+'/'+n;
     const count=(keys?'已抠 ':'已剥 ')+n+'/'+tray.total;
@@ -439,6 +467,7 @@
     id=n;
     tray=null;delete toy.dataset.pieces;delete toy.dataset.removed;
     wrapper.classList.remove('overhead');orbit.hidden=false;
+    wrapper.classList.toggle('workbench',!!item.detachable);
     if(item.pearls||item.detachable){
       const mount=item.detachable?new PickApart(id,renderer,taken):null;
       if(mount)toy.dataset.removed='';
@@ -703,7 +732,9 @@
     if(body&&!p.soft&&Math.hypot(pos.x-p.x0,pos.y-p.y0)>.008){
       body.grab(p,performance.now(),true);
     }
-    p.x=clamp(pos.x,-reach.side,reach.side);p.y=clamp(pos.y,-1.15,reach.top);
+    p.x=clamp(pos.x,-reach.side,reach.side);
+    p.y=clamp(pos.y,tray?.mount&&!tray.mount.overhead?baseY-tray.desk.halfDepth:-1.15,reach.top);
+    if(tray?.mount)tray.mount.track(p,performance.now());
     p.pressure=e.pressure;body?.track(p,performance.now());request();
   }
   function quarterTurn(){

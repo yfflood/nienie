@@ -714,11 +714,11 @@ window.PearlTray=(()=>{
   function project(b){
     const f=b.free;
     f.scale=perspective(f.z);
-    b.x=f.x*f.scale;b.y=f.y-depthSlope*f.z;
+    b.x=f.x*f.scale;b.y=f.y-f.slope*f.z;
   }
-  function detach(b,z){
+  function detach(b,z,slope=depthSlope){
     if(!b.free)b.free={
-      x:b.x/perspective(z),y:b.y+depthSlope*z,z,scale:perspective(z),
+      x:b.x/perspective(z),y:b.y+slope*z,z,scale:perspective(z),slope,
       vx:0,vy:0,vz:0,roll:0,kick:false,r:b.r*.84,width:b.r*.84,length:b.r*.84,
       spread:0,peak:0,age:Infinity,preload:0,plastic:0,strain:0,tilt:0,
       sx:1,sy:1,sz:1,screenY:1,pushX:0,pushZ:0
@@ -765,8 +765,8 @@ window.PearlTray=(()=>{
   function groundShade(ctx,b,floor){
     const f=b.free,r=f.width*f.scale,h=Math.max(0,f.y-floor-f.r);
     ctx.save();
-    ctx.translate(b.x+.067*h,-floor+depthSlope*f.z);
-    ctx.scale((1.27+r*.3+.36*h+.15*Math.max(0,b.compression))*r,(.37+.23*h)*f.length*f.scale);
+    ctx.translate(b.x+.067*h,-floor+f.slope*f.z);
+    ctx.scale((1.27+r*.3+.36*h+.15*Math.max(0,b.compression))*r,(Math.max(.37,f.slope*.89)+.23*h)*f.length*f.scale);
     const shade=ctx.createRadialGradient(0,0,0,0,0,1);
     shade.addColorStop(0,'#562239ab');shade.addColorStop(.5,'#61273859');shade.addColorStop(1,'#70402500');
     ctx.globalAlpha=.85/(1+4.5*h);
@@ -778,11 +778,15 @@ window.PearlTray=(()=>{
   }
   // Short substeps keep even a fast downward flick from crossing another
   // soft ball between frames. A held ball is driven by the finger.
-  function separate(a,b){
+  function separate(a,b,mount){
     const p=a.free,q=b.free,dx=q.x-p.x,dy=q.y-p.y,dz=q.z-p.z;
-    const w=p.width+q.width,h=p.r+q.r,l=p.length+q.length,d2=dx*dx+dy*dy+dz*dz;
-    if(d2>=Math.max(w*w,l*l))return;
-    const overlap=dx*dx/(w*w)+dz*dz/(l*l)+dy*dy/(h*h);
+    // The solid keycaps and kernels are wider than the soft core.
+    const key=mount?.keys&&!a.gel&&!b.gel,size=mount?1.16:1;
+    const w=(p.width+q.width)*size,h=p.r+q.r,l=(p.length+q.length)*(key?1.27:size);
+    const d2=dx*dx+dy*dy+dz*dz;
+    if(d2>=Math.max(w*w,l*l)*(key?1.42:1))return;
+    const xx=dx*dx/(w*w),zz=dz*dz/(l*l);
+    const overlap=(key?Math.sqrt(xx*xx+zz*zz):xx+zz)+dy*dy/(h*h);
     if(overlap>=1)return;
     const dist=Math.sqrt(d2),inv=dist>1e-6?1/dist:0;
     const r=inv?dist/Math.sqrt(overlap):w;
@@ -802,7 +806,21 @@ window.PearlTray=(()=>{
       b.velocity=Math.max(b.velocity,Math.min(18,impulse*5));
     }
   }
+  // Coulomb friction opposes travel, not distance from the board centre.
+  // Remove the final sub-pixel velocity so later taps cannot restart a slide.
+  function slide(f,axis,h,keys){
+    const speed=Math.hypot(f.vx,f[axis]);
+    if(!speed)return;
+    const next=speed-h*(keys?8.9:5.95);
+    const factor=next>.052?next/speed:0;
+    f.vx*=factor;f[axis]*=factor;
+  }
   class PearlTray{
+    static worktop(halfScreen){
+      const slope=.76,halfDepth=.565,depth=halfDepth/slope;
+      const front=Math.min(2.34,halfScreen-.01);
+      return {halfWidth:front/perspective(depth),halfDepth,depth,slope,front,scale:perspective};
+    }
     constructor(item,canvas,art,slow,mount=null){
       this.ctx=canvas.getContext('2d');
       this.mount=mount;
@@ -843,7 +861,16 @@ window.PearlTray=(()=>{
       b.filling.draw();
       this.dirty=true;
     }
-    setTable(floor,limit,onImpact,reach={side:limit,top:1.44}){
+    setTable(floor,limit,onImpact,reach={side:limit,top:1.44},desk=null){
+      if(this.mount){
+        desk??=PearlTray.worktop(limit);
+        if(this.desk)for(const b of this.loose){
+          const f=b.free;
+          f.y+=floor-this.floor;
+          project(b);
+        }
+      }
+      this.desk=desk;
       this.floor=floor;this.limit=limit;this.onImpact=onImpact;
       this.reach=reach;
       if(this.loose.length)this.awake=Math.max(1,this.awake);
@@ -866,7 +893,6 @@ window.PearlTray=(()=>{
     // A drag through the opposite side is a fold, even if it travels
     // farther than one radius. Pull outside the outline to lift a ball.
     guide(b,dt){
-      if(this.mount?.overhead)return;
       if(b.hands.length!==1)return;
       const p=b.hands[0];
       const dx=p.x-p.sx,dy=p.y-p.sy;
@@ -885,6 +911,10 @@ window.PearlTray=(()=>{
       // the tabletop before release and the centre is already clamped.
       p.down=Math.max((p.down??0)*Math.exp(-dt*16),clamp(((p.prevY??p.sy)-p.y)/dt,0,10));
       if(dy>.65*b.r){f.peak=0;f.age=Infinity;}
+      if(this.mount){
+        this.mount.carry(b,performance.now(),dt,this);
+        return;
+      }
       const side=this.reach.side/f.scale-.65*f.width;
       const x=clamp((p.bx+.91*dx)/f.scale,-side,side);
       const y=clamp(p.by+.91*dy,this.floor+f.r-depthSlope*f.z,this.reach.top-.65*f.r)+depthSlope*f.z;
@@ -897,13 +927,42 @@ window.PearlTray=(()=>{
       f.x+=ax;f.y+=ay;f.vz=0;
       project(b);
     }
+    slideOverhead(h){
+      const loose=this.loose;
+      for(let i=0;i<loose.length;i++){
+        const b=loose[i],f=b.free;
+        if(b.hands.length)continue;
+        slide(f,'vy',h,this.mount.keys);
+        f.x+=f.vx*h;f.y+=f.vy*h;
+        for(let j=0;j<i;j++){
+          const a=loose[j],p=a.free;
+          if(a.hands.length)continue;
+          const dx=f.x-p.x,dy=f.y-p.y,d=Math.hypot(dx,dy);
+          const overlap=.987*(b.r+a.r)-d;
+          if(overlap<=0)continue;
+          const x=d?dx/d:1,y=d?dy/d:0;
+          const dv=Math.max(0,(p.vx-f.vx)*x+(p.vy-f.vy)*y)*.55;
+          p.x-=x*overlap*.5;p.y-=y*overlap*.5;
+          f.x+=x*overlap*.5;f.y+=y*overlap*.5;
+          p.vx-=dv*x;p.vy-=dv*y;f.vx+=dv*x;f.vy+=dv*y;
+        }
+      }
+      for(const b of loose){
+        const f=b.free,side=1.03-b.r,depth=.96-b.r;
+        if(Math.abs(f.x)>side)f.vx=0;
+        if(Math.abs(f.y-.24)>depth)f.vy=0;
+        b.x=f.x=clamp(f.x,-side,side);
+        b.y=f.y=clamp(f.y,.24-depth,.24+depth);
+      }
+    }
     fly(dt,now){
-      if(this.mount?.overhead||!this.loose.length||this.awake<=0)return false;
+      if(!this.loose.length||this.awake<=0)return false;
       const loose=this.loose;
       this.awake-=dt;
       const steps=Math.ceil(dt*120),h=dt/steps;
       let impact=0,at=0;
       for(let k=0;k<steps;k++){
+        if(this.mount?.overhead){this.slideOverhead(h);continue;}
         for(const b of loose){
           settle(b,this.floor,h);
           if(b.hands.length)continue;
@@ -911,28 +970,35 @@ window.PearlTray=(()=>{
           f.vy-=18*h;
           if(f.kick&&f.vy<=0){f.vy=-6.4;f.kick=false;}
           const rolling=f.y<=this.floor+f.r+.008;
-          const friction=Math.exp(-h*(rolling?6.5:.49));
-          f.vx*=friction;f.vz*=friction;
+          if(rolling&&this.desk)slide(f,'vz',h,this.mount.keys);
+          else{
+            const friction=Math.exp(-h*(rolling?6.5:.49));
+            f.vx*=friction;f.vz*=friction;
+          }
           f.x+=h*f.vx;f.y+=h*f.vy;f.z+=h*f.vz;
           f.roll+=h*f.vx*(rolling?1:.34)/f.r;
         }
-        for(let i=0;i<loose.length;i++)for(let j=0;j<i;j++)separate(loose[i],loose[j]);
+        for(let i=0;i<loose.length;i++)for(let j=0;j<i;j++){
+          // Carry over the other pieces without sweeping them into a pile.
+          if(this.desk&&(loose[i].hands.length||loose[j].hands.length))continue;
+          separate(loose[i],loose[j],this.mount);
+        }
         for(const b of loose){
           if(b.hands.length)continue;
           const f=b.free;
-          const side=this.limit/perspective(f.z)-f.width-.025;
+          const side=this.desk?this.limit-f.width*1.12-.015:this.limit/perspective(f.z)-f.width-.025;
           if(Math.abs(f.x)>side){
             // A release beyond the board should glide back during the fall.
             const over=clamp(f.x,-side,side)-f.x;
             f.x+=Math.abs(over)<.012?over:over*(1-Math.exp(-12*h));
-            if(f.x*f.vx>0)f.vx*=-.54;
+            if(f.x*f.vx>0)f.vx*=this.desk?-.17:-.54;
           }
-          // Keep the near and far edges inside the ellipse of the board.
-          // A tighter front-to-back span lets a large batch pile in layers.
-          const reach=Math.max(.06,(this.stick?.44:.475)-f.length*.84)*
+          // The new rectangular desktop has the same usable depth at the
+          // sides. Bags and skewers still rest on the round board.
+          const reach=this.desk?this.desk.depth-f.length*.65:Math.max(.06,(this.stick?.44:.475)-f.length*.84)*
             Math.sqrt(Math.max(.28,1-(f.x/this.limit)**2));
-          if(Math.abs(f.z)>reach){f.z=clamp(f.z,-reach,reach);if(f.z*f.vz>0)f.vz*=-.43;}
-          const top=this.reach.top-.65*f.r+depthSlope*f.z;
+          if(Math.abs(f.z)>reach){f.z=clamp(f.z,-reach,reach);if(f.z*f.vz>0)f.vz*=this.desk?-.14:-.43;}
+          const top=this.reach.top-.65*f.r+f.slope*f.z;
           if(f.y>top){f.y=top;f.vy=Math.min(0,-f.vy*.32);}
           if(f.y<=this.floor+f.r){
             f.y=this.floor+f.r;
@@ -941,7 +1007,7 @@ window.PearlTray=(()=>{
               if(v>impact){impact=v;at=f.x;}
                 if(!b.gel){
                   // Intact wax keeps its shape when it hits the board.
-                  f.vy=v*.24;f.vx*=.76;
+                  f.vy=v*(this.mount?.keys?.12:.22);f.vx*=.76;f.vz*=.76;
                   continue;
                 }
                 if(f.age>.17){
@@ -1012,7 +1078,7 @@ window.PearlTray=(()=>{
         for(const b of this.loose)if(b.gel){
           const old=b.free;
           b.free=null;b.gel.make();b.gel.bindVolume(null,identity,0);this.sizeGel(b);
-          detach(b,old.z);
+          detach(b,old.z,old.slope);
         }
         this.awake=2;this.dirty=true;return;
       }
@@ -1051,6 +1117,10 @@ window.PearlTray=(()=>{
       p.grip={x:p.gx,y:p.gy,sample:c};
       b.gel.grab(p.grip,light);
       p.sx=p.x;p.sy=p.y;p.bx=b.x;p.by=b.y;p.haul=false;
+      if(this.mount){
+        p.lastX=p.x;p.lastY=p.y;p.speedX=p.speedY=0;
+        p.motionTime=performance.now();p.pulled=false;p.startZ=b.free.z;
+      }
       if(b.free){
         b.free.vx=b.free.vy=b.free.vz=0;b.free.kick=false;
         this.awake=2.4;
@@ -1067,15 +1137,15 @@ window.PearlTray=(()=>{
         const attached=!b.free;
         if(attached){
           this.loose.push(b);
-          detach(b,.19+.08*Math.sin(b.swirl));
+          detach(b,.37+.095*Math.sin(b.swirl),this.desk.slope);
           this.mount.take(b);
         }
         if(b.hands.length===1){
-          b.primed=true;b.waitUntil=now+(attached?154:55);b.charge=0;
-          b.liftAt=now;
+          b.primed=true;b.waitUntil=now+(attached?154:135);b.charge=0;
           b.free.vx=b.free.vy=b.free.vz=0;
         }
         p.fresh=attached;p.sx=p.lastX=p.x;p.sy=p.lastY=p.y;
+        p.motionTime=now;p.speedX=p.speedY=0;p.startZ=b.free.z;
         p.bx=b.x;p.by=b.y;this.awake=2;
       }else this.mark(b,p,now);
       b.velocity=3;
@@ -1101,15 +1171,16 @@ window.PearlTray=(()=>{
     end(p,cancel){
       const b=p.ball;
       if(this.mount&&!b.gel&&!cancel&&b.hands.length===1){
-        this.mount.carry(b,performance.now(),1/60,this,depthSlope);
+        this.mount.carry(b,performance.now(),1/60,this,true);
         if(p.fresh&&!p.pulled){
           const f=b.free;
-          f.vx=Math.sin(b.index*2.37+1.6)*.86-.29*b.x;
-          f.vz=Math.cos(b.index*1.83)*.82;f.vy=this.slow?.29:1.52;
+          f.vx=Math.sin(b.index*2.37+1.6)*1.08;
+          f.vz=Math.cos(b.index*1.83)*.61;f.vy=this.slow?.29:1.52;
         }
       }
       if(b.gel&&!cancel){
         if(p.x!==p.prevX||p.y!==p.prevY)this.guide(b,1/60);
+        if(this.mount&&p.haul&&b.hands.length===1)this.mount.carry(b,performance.now(),1/60,this,true);
         this.moveGrip(p);
         if(b.gel.move(b.hands.map(t=>t.grip),.006)){pool(b,true);b.gel.draw();}
         if(Math.hypot(p.x-p.sx,p.y-p.sy)>.06)CrispAudio.squish(.41,b.x,true);
@@ -1119,7 +1190,7 @@ window.PearlTray=(()=>{
         b.gel?.release();b.velocity=-1.8;
         if(b.free){
           if(cancel)b.free.vx=b.free.vy=b.free.vz=0;
-          else if(p.haul&&p.down>1.7)b.free.vy=Math.min(b.free.vy,-1.22*p.down);
+          else if(p.haul&&p.down>1.7&&!this.mount?.overhead)b.free.vy=Math.min(b.free.vy,-1.22*p.down);
           this.awake=2.4;
         }
       }else if(b.gel&&b.hands.length===1&&b.gel.fold){
@@ -1144,6 +1215,7 @@ window.PearlTray=(()=>{
       return p.grip;
     }
     peel(b,now,onPeel){
+      if(this.mount&&b.hands[0].pulled)return;
       if(this.mount&&b.primed){
         if(now<b.waitUntil)return;
         b.primed=false;
@@ -1187,7 +1259,7 @@ window.PearlTray=(()=>{
     }
     update(now,dt,onPeel){
       if(this.mount)for(const b of this.loose)if(!b.gel&&b.hands.length)
-        this.mount.carry(b,now,dt,this,depthSlope);
+        this.mount.carry(b,now,dt,this);
       for(const b of this.balls)if(b.gel&&b.hands.length)this.guide(b,dt);
       let moving=this.fly(dt,now);
       // Re-sample a few fillings per frame when a whole opened bag turns.
