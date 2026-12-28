@@ -24,7 +24,7 @@ window.GelBody=(()=>{
       this.snapshot();
       // Gradual sag when the shell no longer supports the contents. The
       // first frame still has exactly the surface that showed in the holes.
-      const sx=clamp(min(.73,this.edge*.76)/this.halfW,.595,1.13);
+      const sx=clamp(min(.73,this.boardEdge*.76)/this.halfW,.595,1.13);
       const sz=clamp(.655/this.halfD,.6,1.33);
       const sy=clamp(1.16/this.span,.6,.93);
       for(const b of gel.beads){
@@ -45,7 +45,8 @@ window.GelBody=(()=>{
       this.cx=(l+r)/2;this.halfW=max(.12,(r-l)/2);
       this.cz=(front+back)/2;this.halfD=max(.12,(front-back)/2);
       this.low=lo;this.span=max(.22,hi-lo);
-      this.edge=min(this.limit-this.pad-.035,this.gel.xx-.03);
+      this.edge=this.gel.xx-.03;
+      this.boardEdge=min(this.limit-this.pad-.035,this.edge);
       this.ceiling=this.gel.cy+this.gel.yy-.045;
       this.maxLift=clamp(this.ceiling-this.ground-.73*this.span-.32,.44,1.25);
     }
@@ -133,7 +134,7 @@ window.GelBody=(()=>{
       this.active=2.88;
       // Incompressible bulk flows out along BOTH board axes. Use the local
       // footprint to distribute excess thickness towards the nearest rim.
-      const rx=min(this.edge*.904,this.halfW*1.52+.18);
+      const rx=min(this.boardEdge*.904,this.halfW*1.52+.18);
       const rz=min(.91,this.halfD*1.64+.19);
       const thick=clamp(this.volume/(PI*rx*rz)*.82,.18,min(.57,this.span*.74));
       const skew=clamp(.075*this.vx,-.14,.14);
@@ -146,7 +147,7 @@ window.GelBody=(()=>{
         const ripple=1+.04*sin(3*theta+.6)+.023*cos(5*theta-.7);
         const distance=min(.994,r*(1.26-.27*min(1,r*r))+.067*r*(1-t))*ripple;
         const reach=distance/max(.0001,r);
-        b.tx=clamp(rx*x*reach+skew*(1-r*r),-this.edge,this.edge);
+        b.tx=clamp(rx*x*reach+skew*(1-r*r),-this.boardEdge,this.boardEdge);
         b.tz=clamp(rz*z*reach+.07*x*(1-t),-1,1);
         b.ty=this.ground+thick*clamp(1.21*t-.15,0,1)*(1-.2*distance*distance);
         // The layer touching the board stops first. The crown arrives later.

@@ -181,6 +181,7 @@
   const slimeCanvas=$('#slime'), wrapper=$('.frame'), stage=$('#stage');
   const board=$('#board');
   let clay=null,syrup=null,liquid=null,baseY,sideLimit,tray=null;
+  let reach,overscan;
   let body=null,chips,boardDepth=.19;
   function impact(strength,x){
     sfx.slap(strength,x);
@@ -306,11 +307,24 @@
     originX=bounds.left+bounds.width*.5;originY=bounds.top+bounds.height*.5+(.24-lift)*unit;
     baseY=Math.max(-.84,(originY-stage.getBoundingClientRect().bottom)/unit+.293,.24-lift-1.34/zoom+.31);
     sideLimit=Math.min(innerWidth/2,bounds.width/2)/unit-.045;
+    // Keep the board, model and pointer coordinates fixed. The moving layer
+    // has its own bounds so that a lifted object can leave the model square.
+    const side=(innerWidth*.5-4)/unit,top=(originY-4)/unit;
+    reach=tray?{side,top}:{side:Math.min(1.83,side),top:Math.min(2.06,top)};
+    const half=bounds.width/(2*unit),cy=.24-lift;
+    overscan=Math.max(1.12,(Math.max(reach.side,reach.top-cy,1.15+cy)+.26)/half);
+    const mid=bounds.top+bounds.height*.5;
+    const width=tray?innerWidth+4:bounds.width*overscan;
+    const height=tray?2*Math.max(mid,innerHeight-mid)+4:width;
+    slimeCanvas.style.width=width+'px';
+    slimeCanvas.style.height=height+'px';
+    slimeCanvas.style.left=(bounds.width-width)*.5+'px';
+    slimeCanvas.style.top=(bounds.height-height)*.5+'px';
     boardDepth=.19;
     if(tray?.mount?.overhead)PastryBoard.overhead(board,toy.width);
     else PastryBoard.paint(board,toy.width,zoom,lift,baseY,sideLimit);
-    tray?.setTable(baseY,sideLimit,impact);
-    tray?.resize(toy.width);
+    tray?.setTable(baseY,sideLimit,impact,reach);
+    tray?.resize(toy.width,width/bounds.width,height/bounds.height);
     resizeClay();
     body?.resize(baseY,sideLimit);
     castShadow();
@@ -318,8 +332,8 @@
   }
   function resizeClay(){
     if(!clay)return;
-    clay.resize((Math.min(bounds.width,innerWidth)*.5-3)/unit,(stage.clientHeight*.5-6)/unit,bounds.width,ratio,
-      shell.remaining?shell.holes:null);
+    clay.resize(reach.side,reach.top-clay.cy,bounds.width,ratio,
+      shell.remaining?shell.holes:null,overscan);
   }
   function revealFilling(){
     clay=new Dough(slimeCanvas,hit,flavors[id],liquid?.slice(1),lift,zoom,reduced);
@@ -689,7 +703,7 @@
     if(body&&!p.soft&&Math.hypot(pos.x-p.x0,pos.y-p.y0)>.008){
       body.grab(p,performance.now(),true);
     }
-    p.x=clamp(pos.x,-1.43,1.43);p.y=clamp(pos.y,-1.15,1.63);
+    p.x=clamp(pos.x,-reach.side,reach.side);p.y=clamp(pos.y,-1.15,reach.top);
     p.pressure=e.pressure;body?.track(p,performance.now());request();
   }
   function quarterTurn(){
@@ -707,7 +721,7 @@
     }
     end(e.pointerId,canceled);
   }
-  for(const el of [toy,orbit]){
+  for(const el of [stage,orbit]){
     el.addEventListener('pointerdown',beginGesture);
     el.addEventListener('pointermove',moveGesture);
     for(const type of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(type,finishGesture);
@@ -768,10 +782,8 @@
     if(p?.soft){
       x=p.x-p.x0;y=p.y-p.y0;
       const length=Math.hypot(x,y);
-      const elasticity=Math.min(1,1.37/Math.max(.01,length));
-      x*=elasticity;y*=elasticity;
-      x=clamp(p.ox+x,-1.045,1.045)-p.ox;
-      y=clamp(p.oy+y,-.82,1.295)-p.oy;
+      x=clamp(p.ox+x,-clay.xx,clay.xx)-p.ox;
+      y=clamp(p.oy+y,clay.cy-clay.yy,clay.cy+clay.yy)-p.oy;
       const squish=Math.max(0,1-length*3.9);
       depth=.42*squish;
       compression=.11*squish;

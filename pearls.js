@@ -455,8 +455,10 @@ window.PearlTray=(()=>{
     drag(hand,dt){
       const a=hand.fold;
       if(!a)return false;
-      const sx=clamp(a.x+hand.x-a.ox,-1.39,1.39)-a.x;
-      const sy=clamp(a.y+hand.y-a.oy,-1.39,1.39)-a.y;
+      // Ease tension along the pull, with the same reach in every direction.
+      const px=a.x+hand.x-a.ox,py=a.y+hand.y-a.oy,reach=Math.hypot(px,py);
+      const k=reach>1.18?(1.18+.32*Math.tanh((reach-1.18)/.32))/reach:1;
+      const sx=px*k-a.x,sy=py*k-a.y;
       const d=Math.hypot(sx,sy),free=this.gel.ball.free;
       const lift=hand.haul?0:clamp((d-.055)*.47,0,.32);
       a.haul=hand.haul;
@@ -541,8 +543,7 @@ window.PearlTray=(()=>{
           const n=v[this.ids[i]],w=this.weights[i++];
           x+=w*n.x;y+=w*n.y;z+=w*n.z;
         }
-        // Keep even a repeatedly kneaded tip inside the local drawing
-        // volume when the player turns the toy to a different side.
+        // Limit material strain in 3D, independent of the drawing bounds.
         const d=x*x+y*y+z*z;
         if(d>1.5*1.5){
           const k=1.5/Math.sqrt(d);x*=k;y*=k;z*=k;
@@ -563,6 +564,7 @@ window.PearlTray=(()=>{
     constructor(ball,slow){
       super(document.createElement('canvas'),null,ball,null,.24,.8,slow);
       this.ball=ball;
+      this.baseHalf=this.half;
       this.grid=Math.sqrt(this.field.length)/2;
       this.owner=new Uint16Array(this.grid**2);
     }
@@ -598,14 +600,17 @@ window.PearlTray=(()=>{
     }
     surface(){
       if(!this.cloud)return super.surface();
-      const b=this.ball,f=b.free,m=this.view,q=this.grid,n=q*2,s=q/(2*this.half);
+      const b=this.ball,f=b.free,m=this.view,q=this.grid,n=q*2;
       raster??=Array.from({length:7},()=>new Float32Array(q*q));
       const [front,back,dye,z,coverage,gx,gy]=raster;
       front.fill(-3);back.fill(3);this.owner.fill(0);
       const spread=f?.strain??0,tilt=f?.tilt??0;
       const sy=f?.sy??1,sz=f?.sz??1,screenY=f?.screenY??1;
       const dx=(f?.pushX??0)*spread,dz=(f?.pushZ??0)*spread;
-      const radius=.108*s,r2=radius*radius;
+      const count=3*this.cloud.length;
+      if(!raster.xyz||raster.xyz.length<count)raster.xyz=new Float32Array(count);
+      const xyz=raster.xyz;
+      let extent=0;
       const seed=Math.sin(b.swirl+.2),phase=Math.cos(b.swirl+.2);
       for(let i=0;i<this.beads.length;i++){
         const c=this.beads[i],shiftX=c.x-c.ax,shiftY=c.y-c.ay;
@@ -625,20 +630,33 @@ window.PearlTray=(()=>{
           const screen=(py-tilt*pz)/screenY;
           const depth=pz+tilt*py-c.press*.17;
           if(depth>face.z){face.x=px;face.y=screen;face.z=depth;}
-          const u=q*.5+px*s,v=q*.5-screen*s;
-          const x0=Math.max(0,Math.ceil(u-radius)),x1=Math.min(q-1,Math.floor(u+radius));
-          const y0=Math.max(0,Math.ceil(v-radius)),y1=Math.min(q-1,Math.floor(v+radius));
-          for(let j=y0;j<=y1;j++){
-            const span=r2-(j-v)*(j-v);
-            for(let a=x0,k=j*q+x0;a<=x1;a++,k++){
-              const dist=span-(a-u)*(a-u);
-              if(dist<=0)continue;
-              const cap=dist*.108/r2;
-              if(depth+cap>front[k]){
-                front[k]=depth+cap;dye[k]=p.ink;this.owner[k]=p.id;
-              }
-              if(depth-cap<back[k])back[k]=depth-cap;
+          const index=3*(p.id-1);
+          xyz[index]=px;xyz[index+1]=screen;xyz[index+2]=depth;
+          extent=Math.max(extent,Math.abs(px),Math.abs(screen));
+        }
+      }
+      // Fit the projected splash to the tile. Leave room for the
+      // cap of every sample and three filter cells along all four edges.
+      // The picker and painter use this same half-width, so the material
+      // keeps its screen size and the full idle resolution is preserved.
+      const capRadius=.108;
+      this.half=Math.max(this.baseHalf,(extent+capRadius)*q/(q-6));
+      const s=q/(2*this.half),radius=capRadius*s,r2=radius*radius;
+      for(let i=0;i<count;i+=3){
+        const u=q*.5+xyz[i]*s,v=q*.5-xyz[i+1]*s,depth=xyz[i+2];
+        const p=this.cloud[i/3];
+        const x0=Math.ceil(u-radius),x1=Math.floor(u+radius);
+        const y0=Math.ceil(v-radius),y1=Math.floor(v+radius);
+        for(let j=y0;j<=y1;j++){
+          const span=r2-(j-v)*(j-v);
+          for(let a=x0,k=j*q+x0;a<=x1;a++,k++){
+            const dist=span-(a-u)*(a-u);
+            if(dist<=0)continue;
+            const cap=dist*capRadius/r2;
+            if(depth+cap>front[k]){
+              front[k]=depth+cap;dye[k]=p.ink;this.owner[k]=p.id;
             }
+            if(depth-cap<back[k])back[k]=depth-cap;
           }
         }
       }
@@ -825,8 +843,9 @@ window.PearlTray=(()=>{
       b.filling.draw();
       this.dirty=true;
     }
-    setTable(floor,limit,onImpact){
+    setTable(floor,limit,onImpact,reach={side:limit,top:1.44}){
       this.floor=floor;this.limit=limit;this.onImpact=onImpact;
+      this.reach=reach;
       if(this.loose.length)this.awake=Math.max(1,this.awake);
     }
     slam(){
@@ -866,8 +885,9 @@ window.PearlTray=(()=>{
       // the tabletop before release and the centre is already clamped.
       p.down=Math.max((p.down??0)*Math.exp(-dt*16),clamp(((p.prevY??p.sy)-p.y)/dt,0,10));
       if(dy>.65*b.r){f.peak=0;f.age=Infinity;}
-      const x=clamp((p.bx+.91*dx)/f.scale,-this.limit+f.width,this.limit-f.width);
-      const y=clamp(p.by+.91*dy+depthSlope*f.z,this.floor+f.r,1.32-f.r);
+      const side=this.reach.side/f.scale-.65*f.width;
+      const x=clamp((p.bx+.91*dx)/f.scale,-side,side);
+      const y=clamp(p.by+.91*dy,this.floor+f.r-depthSlope*f.z,this.reach.top-.65*f.r)+depthSlope*f.z;
       const gain=1-Math.exp(-dt*42);
       const ax=(x-f.x)*gain,ay=(y-f.y)*gain,t=1-Math.exp(-dt*26);
       // Finger velocity, including the last sample of a fast drag between
@@ -901,13 +921,19 @@ window.PearlTray=(()=>{
           if(b.hands.length)continue;
           const f=b.free;
           const side=this.limit/perspective(f.z)-f.width-.025;
-          if(Math.abs(f.x)>side){f.x=clamp(f.x,-side,side);if(f.x*f.vx>0)f.vx*=-.54;}
+          if(Math.abs(f.x)>side){
+            // A release beyond the board should glide back during the fall.
+            const over=clamp(f.x,-side,side)-f.x;
+            f.x+=Math.abs(over)<.012?over:over*(1-Math.exp(-12*h));
+            if(f.x*f.vx>0)f.vx*=-.54;
+          }
           // Keep the near and far edges inside the ellipse of the board.
           // A tighter front-to-back span lets a large batch pile in layers.
           const reach=Math.max(.06,(this.stick?.44:.475)-f.length*.84)*
             Math.sqrt(Math.max(.28,1-(f.x/this.limit)**2));
           if(Math.abs(f.z)>reach){f.z=clamp(f.z,-reach,reach);if(f.z*f.vz>0)f.vz*=-.43;}
-          if(f.y>1.32-f.r){f.y=1.32-f.r;f.vy=Math.min(0,-f.vy*.32);}
+          const top=this.reach.top-.65*f.r+depthSlope*f.z;
+          if(f.y>top){f.y=top;f.vy=Math.min(0,-f.vy*.32);}
           if(f.y<=this.floor+f.r){
             f.y=this.floor+f.r;
             if(f.vy<-.88){
@@ -941,9 +967,14 @@ window.PearlTray=(()=>{
       }
       return true;
     }
-    resize(size){
+    resize(size,sx=1,sy=1){
       const canvas=this.ctx.canvas;
-      if(canvas.width!==size||canvas.height!==size)canvas.width=canvas.height=size;
+      // Cover the viewport at the original scale, with a bounded pixel
+      // budget for landscape phones and high-DPI desktop screens.
+      size=Math.min(size,Math.sqrt(3200000/(sx*sy)));
+      const w=Math.round(size*sx),h=Math.round(size*sy);
+      if(canvas.width!==w)canvas.width=w;
+      if(canvas.height!==h)canvas.height=h;
       this.unit=size/2.68;
       if(this.mount)this.mount.dirty=true;
       for(const b of this.balls)if(b.filling)this.sizeGel(b);
@@ -999,7 +1030,7 @@ window.PearlTray=(()=>{
       let nearest,score=Infinity;
       for(const b of this.balls){
         const [x,y]=local(b,pt),d=x*x+y*y;
-        const inside=b.gel?d<4&&b.gel.hit(x,y):d<=1;
+        const inside=b.gel?b.gel.hit(x,y):d<=1;
         if(!inside&&(d>1.16**2||b.gel?.point&&!b.gel.point(x,y,.16)))continue;
         // Match the painter's order. When the skewer faces the player
         // several sockets project to almost exactly the same screen point.
@@ -1225,9 +1256,9 @@ window.PearlTray=(()=>{
       ctx.restore();
     }
     draw(scale){
-      const ctx=this.ctx,n=ctx.canvas.width,u=this.unit*scale;
-      ctx.clearRect(0,0,n,n);
-      ctx.save();ctx.translate(n/2,n/2+.24*u);ctx.scale(u,u);
+      const ctx=this.ctx,{width,height}=ctx.canvas,u=this.unit*scale;
+      ctx.clearRect(0,0,width,height);
+      ctx.save();ctx.translate(width/2,height/2+.24*u);ctx.scale(u,u);
       if(this.mount)this.mount.draw();
       else if(this.empty<1){
         if(this.rotate){

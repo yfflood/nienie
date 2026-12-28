@@ -71,9 +71,12 @@ window.Dough=(()=>{
       }
       this.view=m;this.held=false;this.quiet=0;this.surfaceDirty=true;
     }
-    resize(xMax,yMax,cssSize,ratio,holes){
+    resize(xMax,yMax,cssSize,ratio,holes,overscan=1){
+      this.baseHalf??=this.half;
+      this.half=this.baseHalf*overscan;
       this.xx=min(xMax,this.half)-.065;this.yy=min(yMax,this.half)-.06;
-      const width=clamp(Math.round(cssSize*ratio),308,640);
+      const width=Math.round(clamp(cssSize*ratio,308,640)*overscan);
+      if(this.canvas.width!==width)this.surfaceDirty=true;
       if(this.canvas.width!==width||this.canvas.height!==width)this.canvas.width=this.canvas.height=width;
       this.draw(holes);
     }

@@ -71,7 +71,7 @@ window.PickApart=(()=>{
         const f=b.free,r=b.r*f.scale;
         const dx=(pt.x-b.x)/(r*f.sx),dy=(pt.y-b.y)/(r*f.screenY);
         const d=dx*dx+dy*dy;
-        if(b.gel?d>3||!b.gel.hit(dx,dy):this.keys?
+        if(b.gel?!b.gel.hit(dx,dy):this.keys?
           Math.abs(dx)>1.02||Math.abs(dy)>.89:d>1.03)continue;
         const score=b.hands.length*3+f.z-.014*d;
         if(score>best){found=b;best=score;}
@@ -115,8 +115,9 @@ window.PickApart=(()=>{
       }
       const grow=clamp((now-b.liftAt)/155,0,1);
       const rise=(tray.slow?.029:.062)*grow;
-      const targetX=clamp(p.bx+p.x-p.sx,-tray.limit+b.r,tray.limit-b.r);
-      const targetY=clamp(p.by+p.y-p.sy+rise,tray.floor+b.r,1.44-b.r);
+      const side=tray.reach.side-b.r*.65;
+      const targetX=clamp(p.bx+p.x-p.sx,-side,side);
+      const targetY=clamp(p.by+p.y-p.sy+rise,tray.floor+b.r,tray.reach.top-b.r*.65);
       const gain=1-Math.exp(-dt*51);
       const sx=(targetX/f.scale-f.x)*gain,sy=(targetY+slope*f.z-f.y)*gain;
       f.vx+=(clamp(sx/dt,-4,4)-f.vx)*gain;
