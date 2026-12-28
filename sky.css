@@ -64,7 +64,8 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
 .arena {position:absolute;inset:var(--head) 0 calc(var(--low) + var(--pick) * 1.14 + 4.5vh + var(--extra));display:flex;flex-direction:column;align-items:center}
 #stage {width:100%;flex:1;min-height:0;display:grid;place-content:center;place-items:center;container-type:size}
 .frame {position:relative;flex:none;width:min(113vw,69vh,850px);width:min(var(--toy-width,116vw),116cqh,850px);aspect-ratio:1;grid-area:1/1;align-self:center;justify-self:center;top:-1.3%;pointer-events:none}
-.shadow {position:absolute;left:17%;top:89%;width:69%;height:7%;background:radial-gradient(ellipse at 47% 45%,#38769591 0%,#4995bc57 33%,transparent 66%),radial-gradient(ellipse at 56% 52%,#5aa6cc66 0%,#4197bd42 44%,transparent 73%);border-radius:50%;filter:blur(2.4px)}
+#board {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.shadow {position:absolute;left:18%;top:86%;width:64%;height:8%;margin-top:-4%;pointer-events:none;background:radial-gradient(ellipse,#632b17ab 0%,#71312273 35%,#8b412126 55%,transparent 70%);border-radius:50%;filter:blur(2px)}
 #toy {display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;pointer-events:auto;outline:none;cursor:grab;border-radius:20%}
 #toy:active {cursor:grabbing}
 #slime {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -185,6 +186,9 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
 .tools {position:absolute;top:calc(var(--pad) + var(--ctl) / 2);left:50%;translate:-50% -50%;display:flex;gap:clamp(10px,1.5vw,20px);z-index:3}
 .tools button {white-space:nowrap;border:var(--edge) solid var(--ink);background:#ffdd4c;box-shadow:inset 0 -4px #ffb131,0 3px var(--ink),0 6px #409cc157;height:calc(var(--barH) * 1.16);padding:0 .9em .15em;border-radius:3em;font-size:clamp(.95rem,2.18vh,1.29rem);font-weight:900;letter-spacing:.055em}
 #roundup {background:#fff9e9;box-shadow:inset 0 -4px #f3d3bb,0 3px var(--ink),0 6px #409cc157}
+#slam {color:#fff;background:linear-gradient(#ff9061,#fb4b49);text-shadow:0 1px 2px #a3362c;box-shadow:inset 0 -4px #d93237,0 3px var(--ink),0 6px #409cc157}
+.tools {gap:clamp(6px,2vw,12px)}
+.tools button {padding-inline:clamp(.57em,3vw,.94em)}
 .tools button:active {transform:translateY(2px)}
 @media(max-aspect-ratio:1/1),(max-width:740px) and (min-height:550px) {
   .tools {top:calc(var(--pad) + var(--ctl) + 5vh + var(--barH)/2)}
@@ -192,6 +196,6 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
   .tip {font-size:clamp(.91rem,min(4.95vw,2.3vh),1.25rem)}
 }
 @media(max-height:549px) and (orientation:landscape) {
-  .tools {gap:8px}
-  .tools button {font-size:.87rem;padding-inline:.78em}
+  .tools {gap:6px}
+  .tools button {font-size:clamp(.74rem,2.1vw,.87rem);padding-inline:.58em}
 }

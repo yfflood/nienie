@@ -54,6 +54,7 @@ window.Slime=(()=>{
       this.make(inside);
     }
     make(inside=null) {
+      this.thickness=1;
       this.beads=[];
       const cy=this.cy;
       for(let j=-14;j<=14;j++)for(let i=-14;i<=14;i++){
@@ -247,9 +248,12 @@ window.Slime=(()=>{
       const z=this.field,pig=this.ink,h=this.height,wide=this.broad;
       const nx=this.normalX,ny=this.normalY,s=N/(this.half*2);
       z.fill(0);pig.fill(0);h.fill(0);wide.fill(0);
+      const depth=this.beads[0]?.space ? (this.depth??=grid()) : null;
+      if(depth)depth.fill(0);
       const r=rad*s, inv=1/(r*r), scale=4*gap*stepY/(Math.PI*rad*rad);
       for(const b of this.beads){
-        const x=N/2+b.x*s,y=N/2-(b.y-this.cy)*s;
+        const p=b.space??b;
+        const x=N/2+p.x*s,y=N/2-(p.y-this.cy)*s;
         const l=Math.max(0,Math.floor(x-r)),right=Math.min(N-1,x+r);
         for(let j=Math.max(0,Math.floor(y-r));j<=Math.min(N-1,y+r);j++){
           const a=(j-y)*(j-y)*inv;
@@ -258,6 +262,7 @@ window.Slime=(()=>{
             if(v<=0)continue;
             const w=v*v*v*scale;
             z[k]+=w;pig[k]+=b.ink*w;h[k]+=b.press*w;
+            if(depth)depth[k]+=p.z*w;
           }
         }
       }
@@ -270,6 +275,7 @@ window.Slime=(()=>{
       for(let k=0;k<size;k++){
         const d=z[k];
         h[k]=Math.sqrt(Math.max(0,d-.095))*.129+.81*wide[k]+.106*Math.sqrt(Math.max(0,wide[k]))-.149*h[k]/Math.max(1,d);
+        if(depth)h[k]=h[k]*this.thickness+depth[k]/Math.max(.12,d);
         if(d>.01)pig[k]/=d;
       }
       const s2=s*.25;
@@ -347,7 +353,7 @@ window.Slime=(()=>{
       bubble.addColorStop(1,'#73365562');
       for(const b of this.beads){
         if(b.seed>.075)continue;
-        const x=b.x,y=this.cy-b.y;
+        const p=b.space??b,x=p.x,y=this.cy-p.y;
         ctx.save();ctx.translate(x,y);
         if(b.seed<.056){
           const r=.01+b.seed*.45;

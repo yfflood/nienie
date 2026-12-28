@@ -200,6 +200,45 @@
       if(strength>.55)bubble(s,rand(.078,.146),.16*f,pitch*445);
     });
   }
+  function popJuice(strength=1,x=0){
+    const f=clamp(strength);
+    if(!f)return;
+    play('juice',.095,.32,x,s=>{
+      // Pressure releases just behind the crack. The thick centre lands
+      // first, then smaller beads split off over a short, uneven interval.
+      const gain=Math.sqrt(f),pitch=rand(.91,1.07)*tuning;
+      tone(s,.009,.48*gain,385*pitch,104*pitch,.033,.011);
+      bubble(s,.015,.56*gain,305*pitch);
+      puff(s,.017,.35*gain,.023);
+      for(let i=0;i<3+Math.floor(f*5);i++){
+        const d=Math.random(),t=.044+d*d*.151;
+        const level=rand(.13,.26)*gain*(1-.55*d);
+        bubble(s,t,level,rand(362,820)*pitch);
+        puff(s,t,.69*level,.01);
+      }
+    });
+  }
+  function slap(strength=1,x=0){
+    const f=clamp(strength);
+    if(!f)return;
+    play('slap',.085,.28,x,s=>{
+      // The table's upper resonance keeps the thump audible on phone
+      // speakers. A harder landing squeezes out a brighter, wider slap.
+      const gain=Math.sqrt(f),pitch=rand(.95,1.05)*(1.12-.22*f);
+      tone(s,0,.44*gain,185*pitch,83*pitch,.048,.009);
+      tone(s,.001,.27*gain,334*pitch,192*pitch,.03,.006);
+      puff(s,0,.61*f,.011);
+      const edge=.023-.015*f;
+      touch(s,edge,.29*gain,321*pitch);
+      puff(s,edge,.33*gain,.022);
+      bubble(s,edge+.009,.25*gain,254*pitch);
+      for(let i=0;i<2+Math.floor(f*4);i++){
+        const t=edge+rand(.006,.078);
+        puff(s,t,rand(.08,.21)*f,.007);
+        bubble(s,t,rand(.051,.14)*f,rand(350,730));
+      }
+    });
+  }
   function finish(x=0) {
     play('finish',.26,.65,x*.4,s=>{
       fracture(s,.97,.04,'tap');
@@ -220,5 +259,5 @@
       bubble(s,.088,.18,584*tuning);
     });
   }
-  window.CrispAudio={select,unlock,setEnabled,crack,squish,finish,swap,honk,fissure};
+  window.CrispAudio={select,unlock,setEnabled,crack,squish,popJuice,slap,finish,swap,honk,fissure};
 })();
