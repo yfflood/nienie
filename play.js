@@ -173,7 +173,7 @@
   const slimeCanvas=$('#slime'), wrapper=$('.frame'), stage=$('#stage');
   const board=$('#board');
   let clay=null,syrup=null,liquid=null,baseY,sideLimit,tray=null;
-  let body=null;
+  let body=null,chips,boardDepth=.19;
   function impact(strength,x){
     sfx.slap(strength,x);
     if(enabled&&strength>.38&&navigator.vibrate)navigator.vibrate(Math.round(5+strength*18));
@@ -182,10 +182,16 @@
     const airborne=body?.clearance??0;
     const span=body?.shadowWidth??.78;
     const x=body?.shadowX??0;
-    shadow.style.top=(50+100*(.24-lift-baseY)*zoom/2.68)+'%';
-    shadow.style.opacity=String((tray?.55:1)/(1+airborne*2.55));
+    const depth=body?Math.round(body.depth*500)/500:.19;
+    const floor=baseY+depth-.19;
+    if(depth!==boardDepth){
+      PastryBoard.paint(board,toy.width,zoom,lift,floor,sideLimit,depth);
+      boardDepth=depth;
+    }
+    shadow.style.top=(50+100*(.24-lift-floor)*zoom/2.68)+'%';
+    shadow.style.opacity=String((tray?.55:body?.26:1)/(1+airborne*2.55));
     const width=(span+.12*airborne)*zoom/.78;
-    shadow.style.transform='translateX('+(x*unit)+'px) scale('+width+','+(.82+.6*airborne+.59*(body?.spread??0))+')';
+    shadow.style.transform='translateX('+(x*unit)+'px) scale('+width+','+(.82+.6*airborne+5.1*(depth-.19)+1.5*(body?.spread??0))+')';
   }
   const identity=[1,0,0,1,0,0];
   let gelPose=identity;
@@ -272,6 +278,7 @@
     originX=bounds.left+bounds.width*.5;originY=bounds.top+bounds.height*.5+(.24-lift)*unit;
     baseY=Math.max(-.84,(originY-stage.getBoundingClientRect().bottom)/unit+.293,.24-lift-1.34/zoom+.31);
     sideLimit=Math.min(innerWidth/2,bounds.width/2)/unit-.045;
+    boardDepth=.19;
     PastryBoard.paint(board,toy.width,zoom,lift,baseY,sideLimit);
     tray?.setTable(baseY,sideLimit,impact);
     tray?.resize(toy.width);
@@ -286,7 +293,7 @@
       shell.remaining?shell.holes:null);
   }
   function revealFilling(){
-    clay=new Slime(slimeCanvas,hit,flavors[id],liquid?.slice(1),lift,zoom,reduced);
+    clay=new Dough(slimeCanvas,hit,flavors[id],liquid?.slice(1),lift,zoom,reduced);
     clay.bindVolume(projector,view);
     resizeClay();
     slimeCanvas.hidden=!shell.hasOpening;
@@ -342,7 +349,7 @@
     const pct=shell.remaining;
     const text=tray?(!pct?'逐颗拎起，往下甩':
       (tray.done?'拎起往下甩':'按住一颗捏碎')+' · 已开 '+tray.done+'/'+tray.total):
-      !pct?'上提下甩，双指揉拉':
+      !pct?'提边翻折，拎中间摔':
       layerCounts[2]?(shell.hasOpening?'拖软馅拉丝，滑空白处旋转':'按住这面，捏开新破口'):
       layerCounts[1]?(liquid?'再捏一层就爆浆':'再捏一层，露出软馅'):
       layerCounts[0]?(liquid?'再捏两层就爆浆':'再捏两层，露出软馅'):
@@ -361,7 +368,7 @@
     liquid=filling(item);
     syrup=liquid?new Syrup(liquid.slice(1)):null;gelPose=identity;
     layerCounts.fill(0);
-    particles=[];pen.clearRect(0,0,innerWidth,innerHeight);
+    particles=[];chips=new WaxChips(reduced);pen.clearRect(0,0,innerWidth,innerHeight);
     id=n;
     tray=null;delete toy.dataset.pieces;
     if(item.pearls){
@@ -396,28 +403,31 @@
     showProgress();measure();blink();
   }
 
-  function burst(x,y,kind,amount,ball=null) {
+  function celebrate(x,y,amount) {
     if(reduced)amount=Math.min(amount,3);
-    const palette=kind===1?['#ff6c8d','#ffb921','#42d4b1','#be8cff','#fff6ba']:
-      ['#fffefa',ball?.color??flavors[id].shell,ball?.chip??flavors[id].chip];
+    const palette=['#ff6c8d','#ffb921','#42d4b1','#be8cff','#fff6ba'];
     for(let i=0;i<amount;i++) {
-      const a=rnd(0,Math.PI*2), speed=rnd(.58,kind===1?3.15:ball?1.4:2.48);
-      const large=kind===1;
+      const a=rnd(0,Math.PI*2), speed=rnd(.58,3.15);
       const piece={
-        x,y,vx:Math.cos(a)*speed+x*.48,vy:Math.sin(a)*speed+rnd(.42,large?2.2:1.21),
-        spin:rnd(-10,10),r:rnd(-3,3),s:rnd(.021,.058)*(ball?.67:1),t:0,
-        life:rnd(.38,large?1.34:ball?.5:.69),color:randPick(palette),edge:palette[2],style:kind===2?2:(i%4===3?2:kind)
+        x,y,vx:Math.cos(a)*speed+x*.48,vy:Math.sin(a)*speed+rnd(.42,2.2),
+        spin:rnd(-10,10),r:rnd(-3,3),s:rnd(.021,.058),t:0,
+        life:rnd(.38,1.34),color:randPick(palette),style:i%4===3?2:1
       };
-      particles.push(piece.style===0?WaxShard.make(piece):piece);
+      particles.push(piece);
     }
     if(particles.length>170)particles.splice(0,particles.length-170);
   }
   function animateBits(dt) {
     pen.clearRect(0,0,innerWidth,innerHeight);
+    if(chips.active){
+      pen.save();pen.translate(originX,originY);pen.scale(unit,-unit);
+      chips.draw(pen,dt,body?.viewFloor??baseY,sideLimit,!!body);
+      pen.restore();
+    }
     if(syrup?.active){
       pen.save();pen.translate(originX,originY);pen.scale(unit,-unit);
       const pressure=Math.min(1,pointers.size*.68+(shell.remaining?Math.max(0,squash.value)*.62:0));
-      syrup.draw(pen,dt,{transform:gelPose,cy:.24-lift,zoom,
+      syrup.draw(pen,dt,{transform:gelPose,cy:.24-lift,zoom,projector,shell,name:liquid[0],
         exposed:layerCounts[2]/shell.total,pressure,floor:baseY,limit:sideLimit,slow:reduced});
       pen.restore();
     }
@@ -427,9 +437,6 @@
       const size=unit*p.s*Math.min(1,(1-p.t/p.life)*2.8);
       pen.save();
       pen.translate(originX+p.x*unit,originY-p.y*unit);
-      if(p.style===0){
-        pen.scale(size,size);WaxShard.draw(pen,p);pen.restore();return true;
-      }
       pen.rotate(p.r+p.t*p.spin);
       pen.scale(size*(.52+.48*Math.cos(p.t*10)),size);
       pen.fillStyle=p.color;pen.lineJoin='round';
@@ -457,13 +464,11 @@
     const chunks=shell.breakAt(x,y,count);
     if(!chunks.length)return;
     version++;dirty=true;
-    for(const q of chunks){
-      layerCounts[q.depth-1]++;
-      burst(q.x,q.y,0,2);
-    }
+    for(const q of chunks)layerCounts[q.depth-1]++;
+    chips.emit(chunks,x,y,flavors[id],gelPose,.24-lift,zoom);
     showProgress();
-    const hole=chunks.find(q=>q.depth===3);
-    if(hole&&!clay)revealFilling();
+    const hole=chunks.find(q=>q.depth===3&&q.visible);
+    if(!clay&&layerCounts[2])revealFilling();
     if(hole&&syrup&&!p.outlet){
       // One sustained press widens its own opening, even while neighbouring
       // wax chips are still breaking. It never spawns a shower of new drips.
@@ -475,7 +480,7 @@
     if(!shell.remaining){
       freeFilling();
       sfx.finish(x);finishAt=now;
-      burst(0,.32,1,24);
+      celebrate(0,.32,14);
       if(enabled&&navigator.vibrate)navigator.vibrate([12,32,15]);
     }else{
       squash.v=Math.min(squash.v+1.45,4);
@@ -724,9 +729,9 @@
   }
   function peelBall(b){
     showProgress();
-    burst(b.x,b.y,0,b.gel?12:5,b);
+    chips.ball(b);
     if(!tray.remaining){
-      burst(b.x,b.y,1,42);sfx.finish(b.x);
+      celebrate(b.x,b.y,21);sfx.finish(b.x);
     }else{
       sfx.crack(b.gel?.9:.46,tray.remaining/100,b.x,'hold');
       if(b.gel)sfx.squish(.5,b.x);
@@ -743,8 +748,8 @@
       if(t>=.4||reduced)popAt=0;
       if(tray.dirty||dirty||popAt)tray.draw(popAt?1-.28*Math.exp(-11*t)*Math.cos(19*t):1);
       dirty=!!popAt;
-      if(particles.length)animateBits(dt);
-      if(moving||particles.length||popAt)request();
+      if(particles.length||chips.active)animateBits(dt);
+      if(moving||particles.length||chips.active||popAt)request();
       return;
     }
     const fingers=[...pointers.values()], down=fingers.length;
@@ -787,8 +792,8 @@
       }
       if(flowing||dirty){clay.draw();castShadow();}
       dirty=false;
-      if(particles.length||syrup?.active)animateBits(dt);
-      if(flowing||particles.length||syrup?.active||down)request();
+      if(particles.length||chips.active||syrup?.active)animateBits(dt);
+      if(flowing||particles.length||chips.active||syrup?.active||down)request();
       return;
     }
     const force=hands.map(f=>applyHand(f,fingers.find(p=>p.finger===f),dt,now));
@@ -840,8 +845,8 @@
         one:hands[0].dent,two:hands[1].dent,transform});
       dirty=unsettled;
     }
-    if(particles.length||syrup?.active)animateBits(dt);
-    if(unsettled||particles.length||syrup?.active||face!=='smile'||down)request();
+    if(particles.length||chips.active||syrup?.active)animateBits(dt);
+    if(unsettled||particles.length||chips.active||syrup?.active||face!=='smile'||down)request();
   }
   choose(flavors.findIndex(item=>item.cue==='goose'));
 })();

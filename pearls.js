@@ -138,89 +138,107 @@ window.PearlTray=(()=>{
     const inv=[view[0],view[3],view[6],view[1],view[4],view[7],view[2],view[5],view[8]];
     const frame=stamp(x,-y);
     for(let i=0;i<9;i+=3)[frame[i],frame[i+1],frame[i+2]]=turn(inv,frame[i],frame[i+1],frame[i+2]);
-    const rays=[new Path2D(),new Path2D(),new Path2D()];
-    const contour=[];
+    const rays=[[],[],[]],contour=[];
     const spin=Math.random()*tau;
-    for(let k=0;k<6;k++){
-      let a=spin+(k+.42*Math.random())*tau/6, u=0,v=0;
-      for(const ray of rays){
-        ray.moveTo(u,v);
+    // Branches propagate along the sphere; a few continue into the next
+    // sector to outline an actual shard instead of a regular starburst.
+    for(let k=0;k<7;k++){
+      let a=spin+(k+.56*Math.random())*tau/7,x=0,y=0;
+      for(const layer of rays){
         for(let j=0;j<4;j++){
-          const t=a+(Math.random()-.5)*1.28;
-          u+=Math.cos(t)*.112;v+=Math.sin(t)*.112;
-          ray.lineTo(u,v);
-          if(j===1){
-            ray.lineTo(u+.135*Math.cos(t+1),v+.135*Math.sin(t+1));
-            ray.moveTo(u,v);
+          const t=a+(Math.random()-.5)*1.06;
+          const length=.066+.085*Math.random();
+          const u=x+Math.cos(t)*length,v=y+Math.sin(t)*length;
+          layer.push([x,y,u,v]);
+          x=u;y=v;
+          if(j===1&&Math.random()>.23){
+            const branch=t+(k%2?1.1:-1.1);
+            layer.push([x,y,x+.16*Math.cos(branch),y+.16*Math.sin(branch)]);
           }
         }
-        a+=(Math.random()-.5)*.54;
+        a+=(Math.random()-.5)*.61;
       }
     }
-    for(let k=0;k<26;k++){
-      const a=spin+(k+.4*Math.random())*tau/26,r=.87+.2*Math.random();
-      contour.push([r*Math.cos(a),r*Math.sin(a),.91+.2*Math.random()]);
+    for(let k=0;k<23;k++){
+      const a=spin+(k+.43*Math.random())*tau/23;
+      const r=.79+.3*Math.random()+.085*Math.sin(a*3+spin);
+      contour.push([r*Math.cos(a),r*Math.sin(a),.83+.32*Math.random()]);
     }
     return {frame,rays,contour,stage:1,depth:0};
   }
-  // Every segment has an outer and inner lip. Project the wall between the
-  // two loops and light each face from the same upper-left softbox.
-  function crossSection(ctx,b,m,layer){
-    const large=m.depth===2;
-    const r=large?(layer===1 ? .769 : .55):.487;
-    const scale=1-.125/r;
-    ctx.save();
+  // Project both lips of each torn wax layer in the same spherical
+  // frame. Their parallax reveals the side wall when the ball turns.
+  function crossSection(ctx,b,m,layer,surface){
+    const r=m.depth===2?(layer===1?.73:.49):.437;
+    const shell=1-(layer-1)*.082;
     const wall=m.contour.map(([a,c,jitter])=>{
       const u=a*r*(layer===1?1:jitter),v=c*r*(layer===1?1:jitter);
-      return {u,v,x:u*scale+.012,y:v*scale+.014};
+      return [surface(u,v,shell),surface(u*.85,v*.85,shell-.074)];
     });
     const floor=new Path2D(),lip=new Path2D();
-    for(const p of wall){floor.lineTo(p.x,p.y);lip.lineTo(p.u,p.v);}
+    for(const [a,d] of wall){lip.lineTo(a.x,a.y);floor.lineTo(d.x,d.y);}
     floor.closePath();lip.closePath();
+    ctx.save();ctx.clip(lip);
     const light=ctx.createRadialGradient(-.28,-.3,0,0,0,1);
-    light.addColorStop(0,'#fffaed');light.addColorStop(.27,b.core);
-    light.addColorStop(.64,layer===1?b.color:b.core);light.addColorStop(1,b.chip);
+    light.addColorStop(0,'#fffbea');light.addColorStop(.35,b.core);
+    light.addColorStop(.71,b.color);light.addColorStop(1,b.chip);
     ctx.fillStyle=light;ctx.fill(lip);
-    ctx.strokeStyle='#fff6e6b8';ctx.lineWidth=.03;ctx.stroke(lip);
-    for(let j=0;j<wall.length;j++){
-      const a=wall[j],c=wall[(j+1)%wall.length],dx=c.u-a.u,dy=c.v-a.v;
-      const lit=(.53*dy-.73*dx)/Math.hypot(dx,dy);
-      ctx.beginPath();ctx.moveTo(a.u,a.v);ctx.lineTo(c.u,c.v);
-      ctx.lineTo(c.x,c.y);ctx.lineTo(a.x,a.y);ctx.closePath();
-      ctx.fillStyle=layer===1?b.color:b.core;ctx.fill();
-      ctx.fillStyle=lit>0?'#fffbec':'#411930';ctx.globalAlpha=.12+Math.abs(lit)*(lit>0 ? .84 : .54);
-      ctx.fill();ctx.globalAlpha=1;
+    if(layer===2&&b.filling){
+      const g=b.filling,h=g.half;
+      ctx.drawImage(g.canvas,-h,-h,2*h,2*h);
     }
+    for(let j=0;j<wall.length;j++){
+      const [a,d]=wall[j],[c,e]=wall[(j+1)%wall.length];
+      const dx=c.x-a.x,dy=c.y-a.y,lit=(.53*dy-.73*dx)/(Math.hypot(dx,dy)+.001);
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(c.x,c.y);
+      ctx.lineTo(e.x,e.y);ctx.lineTo(d.x,d.y);ctx.closePath();
+      ctx.fillStyle=layer===1?b.color:b.core;ctx.fill();
+      ctx.fillStyle=lit>0?'#fffbec':'#411930';
+      ctx.save();ctx.globalAlpha*=.12+Math.abs(lit)*(lit>0?.84:.54);
+      ctx.fill();ctx.restore();
+    }
+    ctx.strokeStyle='#fff5d5dc';ctx.lineWidth=.045;ctx.stroke(lip);
     ctx.clip(floor);
-    const shade=ctx.createRadialGradient(.036,.061,0,0,0,r-.072);
-    shade.addColorStop(0,'#47214000');shade.addColorStop(.49,'#5220420f');
-    shade.addColorStop(.81,'#59203c44');shade.addColorStop(1,'#471730a3');
-    ctx.fillStyle=shade;ctx.fill(floor);
-    ctx.strokeStyle='#421d344d';ctx.lineWidth=.046;ctx.stroke(floor);
+    ctx.strokeStyle='#35112e36';ctx.lineWidth=.108;ctx.stroke(floor);
+    ctx.strokeStyle='#39173186';ctx.lineWidth=.046;ctx.stroke(floor);
     ctx.restore();
   }
-  // Unit radius, with canvas y pointing down. Clip even the hairline glints
-  // to this shell, including when two neighbouring balls touch.
   function wax(ctx,b,view){
-    ctx.beginPath();ctx.arc(0,0,.985,0,tau);ctx.clip();
+    ctx.beginPath();ctx.arc(0,0,.988,0,tau);ctx.clip();
     ctx.lineJoin=ctx.lineCap='round';
     const pressure=clamp(b.compression,0,1);
     if(pressure>.01){
       const r=.46+.51*pressure;
-      ctx.globalAlpha=pressure;
-      ctx.drawImage(well(),b.dx-r,b.dy-r,2*r,2*r);
-      ctx.globalAlpha=1;
+      ctx.save();ctx.globalAlpha*=pressure;
+      ctx.drawImage(well(),b.dx-r,b.dy-r,2*r,2*r);ctx.restore();
     }
-    for(const m of b.marks)decal(ctx,view,m.frame,()=>{
+    for(const m of b.marks){
+      const f=m.frame;
+      const a=turn(view,f[0],f[1],f[2]),t=turn(view,f[3],f[4],f[5]),n=turn(view,f[6],f[7],f[8]);
+      if(n[2]<-.95)continue;
+      const surface=(x,y,scale=1)=>{
+        const r=Math.hypot(x,y),s=r?Math.sin(r)/r:1,k=Math.cos(r);
+        return {x:scale*(k*n[0]+s*(x*a[0]-y*t[0])),y:-scale*(k*n[1]+s*(x*a[1]-y*t[1])),
+          z:k*n[2]+s*(x*a[2]-y*t[2])};
+      };
       for(let i=0;i<m.stage;i++){
-        const width=(.035-.0085*i)*(1+pressure*.48);
-        ctx.strokeStyle='#3d1328bd';ctx.lineWidth=width;ctx.stroke(m.rays[i]);
-        ctx.save();ctx.translate(.41*width,.55*width);
-        ctx.strokeStyle='#fffbe6d9';ctx.lineWidth=width*.56;ctx.stroke(m.rays[i]);
+        const path=new Path2D();
+        for(const seg of m.rays[i]){
+          const c=surface(seg[0],seg[1]),d=surface(seg[2],seg[3]);
+          if(c.z<=0||d.z<=0)continue;
+          path.moveTo(c.x,c.y);path.lineTo(d.x,d.y);
+        }
+        const w=(.035-.0085*i)*(1+pressure*.48);
+        ctx.strokeStyle='#3d1328bd';ctx.lineWidth=w;ctx.stroke(path);
+        ctx.save();ctx.translate(.41*w,.55*w);
+        ctx.strokeStyle='#fffbe6d9';ctx.lineWidth=w*.56;ctx.stroke(path);ctx.restore();
+      }
+      if(n[2]>.05){
+        ctx.save();ctx.globalAlpha*=Math.min(1,(n[2]-.05)*4);
+        for(let i=1;i<=m.depth;i++)crossSection(ctx,b,m,i,surface);
         ctx.restore();
       }
-      for(let i=1;i<=m.depth;i++)crossSection(ctx,b,m,i);
-    });
+    }
   }
   // One reusable WebGL context for the real ribbon/film or bamboo mesh.
   // Cache just this layer while the hands work on the individual spheres.
@@ -313,7 +331,107 @@ window.PearlTray=(()=>{
   }
   // World y is height, z points out of the bag, towards the viewer. Keep
   // each gel in its own local coordinates while the centre travels in 3D.
-  const depthSlope=.213, perspective=z=>1+z*.105;
+  const depthSlope=.247, perspective=z=>1+z*.105;
+  // A small, reusable front/back depth buffer for the volume samples.
+  // Resolve it at half the lighting grid resolution: even the larger
+  // hawthorns only occupy about 80 CSS pixels on a phone.
+  let raster;
+  const PearlGel=window.Slime&&class extends Slime {
+    constructor(ball,slow){
+      super(document.createElement('canvas'),null,ball,null,.24,.8,slow);
+      this.ball=ball;
+      this.grid=Math.sqrt(this.field.length)/2;
+      this.owner=new Uint16Array(this.grid**2);
+    }
+    surface(){
+      if(!this.cloud)return super.surface();
+      const b=this.ball,f=b.free,m=this.view,q=this.grid,n=q*2,s=q/(2*this.half);
+      raster??=Array.from({length:7},()=>new Float32Array(q*q));
+      const [front,back,dye,z,coverage,gx,gy]=raster;
+      front.fill(-3);back.fill(3);this.owner.fill(0);
+      const spread=f?.strain??0,tilt=f?.tilt??0;
+      const sy=f?.sy??1,sz=f?.sz??1,screenY=f?.screenY??1;
+      const dx=(f?.pushX??0)*spread,dz=(f?.pushZ??0)*spread;
+      const radius=.108*s,r2=radius*radius;
+      const seed=Math.sin(b.swirl+.2),phase=Math.cos(b.swirl+.2);
+      for(let i=0;i<this.beads.length;i++){
+        const c=this.beads[i],shiftX=c.x-c.ax,shiftY=c.y-c.ay;
+        const face=c.space??={};
+        face.z=-3;
+        for(const p of c.samples){
+          const x=m[0]*p.x+m[3]*p.y+m[6]*p.z+shiftX;
+          const y=m[1]*p.x+m[4]*p.y+m[7]*p.z+shiftY;
+          const d=m[2]*p.x+m[5]*p.y+m[8]*p.z;
+          // The base reaches the wood first. A radial wave travels out
+          // along both table axes, carrying the throw's lateral momentum.
+          const foot=clamp(.5-.66*y,0,1),r=x*x+d*d;
+          const ridges=x*(x*x-3*d*d)*phase+d*(3*x*x-d*d)*seed;
+          const rim=1+spread*(.28*foot-.085+.18*ridges);
+          const px=x*rim+dx*(foot-.32),pz=(d*rim+dz*(foot-.32))*sz;
+          const py=(y-spread*foot*.37*r)*sy;
+          const screen=(py-tilt*pz)/screenY;
+          const depth=pz+tilt*py-c.press*.17;
+          if(depth>face.z){face.x=px;face.y=screen;face.z=depth;}
+          const u=q*.5+px*s,v=q*.5-screen*s;
+          const x0=Math.max(0,Math.ceil(u-radius)),x1=Math.min(q-1,Math.floor(u+radius));
+          const y0=Math.max(0,Math.ceil(v-radius)),y1=Math.min(q-1,Math.floor(v+radius));
+          for(let j=y0;j<=y1;j++){
+            const span=r2-(j-v)*(j-v);
+            for(let a=x0,k=j*q+x0;a<=x1;a++,k++){
+              const dist=span-(a-u)*(a-u);
+              if(dist<=0)continue;
+              const cap=dist*.108/r2;
+              if(depth+cap>front[k]){
+                front[k]=depth+cap;dye[k]=p.ink;this.owner[k]=i+1;
+              }
+              if(depth-cap<back[k])back[k]=depth-cap;
+            }
+          }
+        }
+      }
+      // Only the nearest sample contributes pigment. The distance to the
+      // back surface controls transmission through the stretched edge.
+      const ink=this.ink,field=this.field,nx=this.normalX,ny=this.normalY;
+      field.fill(0);z.fill(0);coverage.fill(0);
+      for(let j=1;j<q-1;j++)for(let i=1,k=j*q+i;i<q-1;i++,k++){
+        let visible=0,height=0,pig=0,thick=0;
+        for(let row=k-q;row<=k+q;row+=q)for(let a=row-1;a<=row+1;a++){
+          if(front[a]<-2)continue;
+          const w=(row===k?2:1)*(a===row?2:1);
+          visible+=w;height+=w*front[a];pig+=w*dye[a];thick+=w*(front[a]-back[a]);
+        }
+        if(visible){
+          z[k]=height/visible;
+          coverage[k]=visible/16;
+          this.broad[k]=pig/visible;
+          this.height[k]=Math.min(1,.27+thick/visible)*coverage[k]**3;
+        }else this.height[k]=this.broad[k]=0;
+      }
+      // Gradients are in world units. A flattened edge steepens while the
+      // upward facing pool picks up the wide overhead reflection.
+      const ax=s*.42/(f?.sx??1),ay=s*.42/screenY;
+      for(let j=2;j<q-2;j++)for(let i=2,k=j*q+i;i<q-2;i++,k++){
+        gx[k]=(z[k-1]-z[k+1])*ax;
+        gy[k]=(z[k-q]-z[k+q])*ay;
+      }
+      // Tent reconstruction into Slime's full-resolution lighting grid.
+      const up=(src,dst)=>{
+        for(let j=2;j<q-2;j++)for(let i=2,k=j*q+i,l=2*(j*n+i);i<q-2;i++,k++,l+=2){
+          const a=src[k],b=src[k+1],c=src[k+q],d=src[k+q+1];
+          dst[l]=a;dst[l+1]=.5*(a+b);
+          dst[l+n]=.5*(a+c);dst[l+n+1]=.25*(a+b+c+d);
+        }
+      };
+      up(this.height,field);up(this.broad,ink);up(gx,nx);up(gy,ny);
+    }
+    point(x,y){
+      const q=this.grid,s=q/(2*this.half);
+      const u=Math.round(q*.5+s*x),v=Math.round(q*.5-s*y);
+      if(u<0||u>=q||v<0||v>=q)return;
+      return this.beads[this.owner[v*q+u]-1];
+    }
+    hit(x,y){return this.cloud?!!this.point(x,y):super.hit(x,y);}
+  };
   function project(b){
     const f=b.free;
     f.scale=perspective(f.z);
@@ -322,8 +440,9 @@ window.PearlTray=(()=>{
   function detach(b,z){
     if(!b.free)b.free={
       x:b.x/perspective(z),y:b.y+depthSlope*z,z,scale:perspective(z),
-      vx:0,vy:0,vz:0,roll:0,kick:false,r:b.r*.84,width:b.r*.84,
-      spread:0,peak:0,age:Infinity,preload:0
+      vx:0,vy:0,vz:0,roll:0,kick:false,r:b.r*.84,width:b.r*.84,length:b.r*.84,
+      spread:0,peak:0,age:Infinity,preload:0,plastic:0,strain:0,tilt:0,
+      sx:1,sy:1,sz:1,screenY:1,pushX:0,pushZ:0
     };
     return b.free;
   }
@@ -332,43 +451,43 @@ window.PearlTray=(()=>{
   // share this shape until the thick filling has recovered.
   function settle(b,floor,h){
     const f=b.free;
-    if(!f.peak)return;
-    const t=f.age+=h;
-    if(t<.115){
-      f.spread=f.peak-(f.peak-f.preload)*(1-t/.115)**2;
-    }else{
-      const u=clamp((t-.19-.12*f.peak)/(1.1+.47*f.peak),0,1);
-      f.spread=f.peak*(1-u*u*(3-2*u));
-      if(u===1)f.peak=0;
+    f.tilt=Math.min(depthSlope,f.tilt+h*1.7);
+    if(f.peak){
+      const t=f.age+=h;
+      if(t<.13){
+        f.spread=f.peak-(f.peak-f.preload)*(1-t/.13)**2;
+      }else{
+        const u=clamp((t-.20-.16*f.peak)/(1.24+.58*f.peak),0,1);
+        f.spread=f.peak*(1-u*u*(3-2*u));
+        if(u===1)f.peak=0;
+      }
+    }else if(f.spread){
+      f.spread*=Math.exp(-h*10);
+      if(f.spread<.001)f.spread=0;
     }
-    const rest=b.r*.84,k=1-.61*f.spread;
+    f.strain=f.plastic+(1-f.plastic)*f.spread;
+    const rest=b.r*.84,k=1-.645*f.strain;
     if(f.y<=floor+f.r+.008&&f.vy<=0)f.y+=rest*k-f.r;
-    f.r=rest*k;f.width=rest/Math.sqrt(k);
+    const bias=1+f.strain*.19*(Math.abs(f.pushX)-Math.abs(f.pushZ));
+    f.sx=bias/Math.sqrt(k);f.sy=k;f.sz=1/(bias*Math.sqrt(k));
+    f.screenY=Math.hypot(k,f.tilt*f.sz);
+    f.r=rest*k;f.width=rest*f.sx;f.length=rest*f.sz;
   }
-  // The foot pools along the board while the top is still moving. Bend
-  // the actual gel columns for the lip and its reflections; let the
-  // collision radii carry the continuous, volume-preserving large motion.
+  // The projection radii change continuously. Rebuild the depth samples
+  // only when a finger moves or the lighting changes appreciably.
   function pool(b,changed){
     const f=b.free,g=b.gel;
-    if(!f||!g.beads||(!f.spread&&!f.shown))return false;
-    if(!changed&&f.spread&&Math.abs(f.spread-(f.shown??0))<.075)return false;
-    const s=f.shown=f.spread;
-    for(const p of g.beads){
-      if(!s){p.space=null;continue;}
-      const foot=clamp(.48-p.y*.74,0,1);
-      const pos=p.space??={};
-      pos.x=p.x*(1+s*(.26*foot-.11));
-      pos.y=p.y-s*foot*(.048+.21*p.x*p.x);
-      pos.z=s*foot*(.19-.13*p.x*p.x);
-    }
-    g.thickness=1-.32*s;g.surfaceDirty=true;
+    if(!f||!g.beads)return false;
+    const difference=Math.abs(f.strain-(f.shown??0))+Math.abs(f.tilt-(f.angle??0));
+    if(!changed&&(difference===0||difference<.07&&(f.spread||f.tilt<depthSlope)))return false;
+    f.shown=f.strain;f.angle=f.tilt;g.surfaceDirty=true;
     return true;
   }
   function groundShade(ctx,b,floor){
     const f=b.free,r=f.width*f.scale,h=Math.max(0,f.y-floor-f.r);
     ctx.save();
     ctx.translate(b.x+.067*h,-floor+depthSlope*f.z);
-    ctx.scale((1.27+r*.3+.36*h+.15*Math.max(0,b.compression))*r,(.33+.23*h)*r);
+    ctx.scale((1.27+r*.3+.36*h+.15*Math.max(0,b.compression))*r,(.37+.23*h)*f.length*f.scale);
     const shade=ctx.createRadialGradient(0,0,0,0,0,1);
     shade.addColorStop(0,'#562239ab');shade.addColorStop(.5,'#61273859');shade.addColorStop(1,'#70402500');
     ctx.globalAlpha=.85/(1+4.5*h);
@@ -376,15 +495,15 @@ window.PearlTray=(()=>{
   }
   function local(b,p){
     const f=b.free,unit=b.r*(f?.scale??1);
-    return [(p.x-b.x)/(unit*(f?f.width/(b.r*.84):1)),(p.y-b.y)/(unit*(f?f.r/(b.r*.84):1))];
+    return [(p.x-b.x)/(unit*(f?.sx??1)),(p.y-b.y)/(unit*(f?.screenY??1))];
   }
   // Short substeps keep even a fast downward flick from crossing another
   // soft ball between frames. A held ball is driven by the finger.
   function separate(a,b){
     const p=a.free,q=b.free,dx=q.x-p.x,dy=q.y-p.y,dz=q.z-p.z;
-    const w=p.width+q.width,h=p.r+q.r,d2=dx*dx+dy*dy+dz*dz;
-    if(d2>=w*w)return;
-    const overlap=(dx*dx+dz*dz)/(w*w)+dy*dy/(h*h);
+    const w=p.width+q.width,h=p.r+q.r,l=p.length+q.length,d2=dx*dx+dy*dy+dz*dz;
+    if(d2>=Math.max(w*w,l*l))return;
+    const overlap=dx*dx/(w*w)+dz*dz/(l*l)+dy*dy/(h*h);
     if(overlap>=1)return;
     const dist=Math.sqrt(d2),inv=dist>1e-6?1/dist:0;
     const r=inv?dist/Math.sqrt(overlap):w;
@@ -426,7 +545,7 @@ window.PearlTray=(()=>{
       const m=this.view=Array.from(matrix);
       for(const b of this.balls)if(!b.free){
         place(b,m);
-        if(b.gel?.cloud)this.pending.add(b);
+        if(b.filling?.cloud)this.pending.add(b);
       }
       this.order.sort((a,b)=>a.z-b.z);
       if(this.stick)this.axis=turn(m,Math.sin(.762),Math.cos(.762),0);
@@ -435,8 +554,8 @@ window.PearlTray=(()=>{
     }
     refresh(b){
       if(!this.pending.delete(b)||b.free)return;
-      b.gel.turn(this.view);
-      b.gel.draw();
+      b.filling.turn(this.view);
+      b.filling.draw();
       this.dirty=true;
     }
     setTable(floor,limit,onImpact){
@@ -454,7 +573,7 @@ window.PearlTray=(()=>{
         f.vx=Math.cos(3.53*b.index)*1.19-f.x*.44;
         f.vz=1.51*Math.sin(2.31*b.index+.3)-f.z*2;
         f.kick=true;b.velocity=-5;
-        if(f.spread)f.age=1.44;
+        f.peak=0;f.age=Infinity;
       }
       this.awake=3;this.dirty=true;
     }
@@ -468,6 +587,10 @@ window.PearlTray=(()=>{
       if(!b.free)this.loose.push(b);
       const f=detach(b,.18+.045*Math.sin(2.71*b.index));
       p.haul=true;this.awake=2.4;
+      // Keep the last fast downward motion even when the finger reaches
+      // the tabletop before release and the centre is already clamped.
+      p.down=Math.max((p.down??0)*Math.exp(-dt*16),clamp(((p.prevY??p.sy)-p.y)/dt,0,10));
+      if(dy>.65*b.r){f.peak=0;f.age=Infinity;}
       const x=clamp((p.bx+.91*dx)/f.scale,-this.limit+f.width,this.limit-f.width);
       const y=clamp(p.by+.91*dy+depthSlope*f.z,this.floor+f.r,1.32-f.r);
       const gain=1-Math.exp(-dt*42);
@@ -491,7 +614,7 @@ window.PearlTray=(()=>{
           if(b.hands.length)continue;
           const f=b.free;
           f.vy-=18*h;
-          if(f.kick&&f.vy<=0){f.vy=-5.35;f.kick=false;}
+          if(f.kick&&f.vy<=0){f.vy=-6.4;f.kick=false;}
           const rolling=f.y<=this.floor+f.r+.008;
           const friction=Math.exp(-h*(rolling?6.5:.49));
           f.vx*=friction;f.vz*=friction;
@@ -506,7 +629,8 @@ window.PearlTray=(()=>{
           if(Math.abs(f.x)>side){f.x=clamp(f.x,-side,side);if(f.x*f.vx>0)f.vx*=-.54;}
           // Keep the near and far edges inside the ellipse of the board.
           // A tighter front-to-back span lets a large batch pile in layers.
-          const reach=(this.total===4?.16:.275)*Math.sqrt(Math.max(.28,1-(f.x/this.limit)**2));
+          const reach=Math.max(.06,(this.stick?.44:.475)-f.length*.84)*
+            Math.sqrt(Math.max(.28,1-(f.x/this.limit)**2));
           if(Math.abs(f.z)>reach){f.z=clamp(f.z,-reach,reach);if(f.z*f.vz>0)f.vz*=-.43;}
           if(f.y>1.32-f.r){f.y=1.32-f.r;f.vy=Math.min(0,-f.vy*.32);}
           if(f.y<=this.floor+f.r){
@@ -517,7 +641,12 @@ window.PearlTray=(()=>{
               if(f.age>.17){
                 f.age=0;f.preload=f.spread;
                 f.peak=Math.max(f.spread,Math.min(1,v/6.5)*(this.slow?.73:1));
-                this.awake=Math.max(this.awake,2.12);
+                // A harder slap permanently displaces more of the filling.
+                // Only the elastic part of this strain will spring back.
+                f.plastic=Math.min(.24,f.plastic+.14*f.peak*f.peak);
+                f.pushX=clamp(.165*f.vx,-.52,.52);
+                f.pushZ=clamp(.23*f.vz+.054*Math.sin(b.swirl),-.42,.42);
+                this.awake=Math.max(this.awake,2.45);
               }
               f.vy=0;
               f.vx+=.08*v*Math.sin(3.1+b.index*2.4);
@@ -536,20 +665,19 @@ window.PearlTray=(()=>{
       const canvas=this.ctx.canvas;
       if(canvas.width!==size||canvas.height!==size)canvas.width=canvas.height=size;
       this.unit=size/2.68;
-      for(const b of this.balls)if(b.gel)this.sizeGel(b);
+      for(const b of this.balls)if(b.filling)this.sizeGel(b);
       this.dirty=true;
     }
     sizeGel(b){
-      const h=b.gel.half;
-      b.gel.resize(h,h,Math.min(256,2*h*b.r*this.unit),1,null,104);
+      const g=b.filling??b.gel,h=g.half;
+      g.resize(h,h,Math.min(256,2*h*b.r*this.unit),1,null,104);
     }
     round(){
       this.loose=[];this.awake=0;this.empty=0;
       this.pending.clear();
       for(const b of this.balls)if(b.gel){
         place(b,this.view);b.free=null;b.velocity=b.compression=0;
-        b.hands=[];b.gel.make();this.sizeGel(b);
-        b.gel.bindVolume?.(null,this.view,0);
+        b.hands=[];b.gel.make();b.gel.bindVolume?.(null,this.view,0);this.sizeGel(b);
       }
       this.order.sort((a,b)=>a.z-b.z);
       this.dirty=true;
@@ -572,7 +700,9 @@ window.PearlTray=(()=>{
       const b=p.ball;
       p.soft=true;
       const [x,y]=local(b,p);
-      p.gx=clamp(x,-1.5,1.5);p.gy=clamp(y,-1.5,1.5);
+      const c=b.gel.point?.(x,y);
+      p.gx=clamp(c?.x??x,-1.5,1.5);p.gy=clamp(c?.y??y,-1.5,1.5);
+      p.ox=x;p.oy=y;p.down=0;
       p.grip={x:p.gx,y:p.gy};
       b.gel.grab(p.grip,light);
       p.sx=p.x;p.sy=p.y;p.bx=b.x;p.by=b.y;p.haul=false;
@@ -621,12 +751,14 @@ window.PearlTray=(()=>{
         b.gel?.release();b.velocity=-1.8;
         if(b.free){
           if(cancel)b.free.vx=b.free.vy=b.free.vz=0;
+          else if(p.haul&&p.down>1.7)b.free.vy=Math.min(b.free.vy,-1.22*p.down);
           this.awake=2.4;
         }
       }else if(b.free){
         const hand=b.hands[0];
         hand.sx=hand.x;hand.sy=hand.y;hand.bx=b.x;hand.by=b.y;
         hand.gx=hand.grip.x;hand.gy=hand.grip.y;
+        [hand.ox,hand.oy]=local(b,hand);
       }
       this.dirty=true;
     }
@@ -634,8 +766,8 @@ window.PearlTray=(()=>{
       const b=p.ball,r=b.r*(b.free?.scale??1);
       p.prevX=p.x;p.prevY=p.y;
       const [x,y]=local(b,p);
-      p.grip.x=p.haul?p.gx+clamp(.13*(p.x-p.sx)/r,-.36,.36):x;
-      p.grip.y=p.haul?p.gy+clamp(.13*(p.y-p.sy)/r,-.36,.36):y;
+      p.grip.x=p.gx+(p.haul?clamp(.13*(p.x-p.sx)/r,-.36,.36):x-p.ox);
+      p.grip.y=p.gy+(p.haul?clamp(.13*(p.y-p.sy)/r,-.36,.36):y-p.oy);
       return p.grip;
     }
     peel(b,now,onPeel){
@@ -654,12 +786,19 @@ window.PearlTray=(()=>{
       this.counts[b.depth]++;
       b.depth++;
       b.mark.depth=b.depth;
+      const frame=b.mark.frame,[nx,ny,nz]=turn(this.view,frame[6],frame[7],frame[8]);
+      b.fracture={x:b.x+b.r*nx,y:b.y+b.r*ny,z:b.z+b.r*nz,
+        nx,ny,nz,r:b.r*(b.depth===1?.43:b.depth===2?.68:1)};
       this.remaining=Math.round(100*(1-this.counts.reduce((a,c)=>a+c,0)/(3*this.total)));
       b.next=now+214;b.velocity=-4.9;
-      if(b.depth===3){
-        b.gel=new Slime(document.createElement('canvas'),null,b,null,.24,.8,this.slow);
+      if(b.depth===2){
+        // The last layer reveals the same coloured material that will
+        // later leave the socket. Do not replace it when the shell opens.
+        b.filling=new PearlGel(b,this.slow);
+        b.filling.bindVolume(null,this.view,0);
         this.sizeGel(b);
-        b.gel.bindVolume(null,this.view,0);
+      }else if(b.depth===3){
+        b.gel=b.filling;
         for(const p of b.hands)this.grip(p,true);
         this.done++;
       }
@@ -704,8 +843,8 @@ window.PearlTray=(()=>{
         const contact=clamp(1-(f.y-this.floor-f.r)/(f.r*.83),0,1);
         const stretch=clamp(Math.abs(f.vy)*.014,0,.1)*(1-contact);
         ctx.translate(0,contact*f.r*.19*b.compression);
-        ctx.scale(f.scale*(1-.51*stretch)*f.width/(b.r*.84),f.scale*(1+stretch)*f.r/(b.r*.84));
-        ctx.rotate(.195*Math.sin(f.roll)+clamp(f.vx*.029,-.12,.12));
+        ctx.scale(f.scale*(1-.51*stretch)*f.sx,f.scale*(1+stretch)*f.screenY);
+        ctx.rotate((1-contact)*(.195*Math.sin(f.roll)+clamp(f.vx*.029,-.12,.12)));
       }
       ctx.scale(b.r*(1+.085*b.compression),b.r*(1-.19*b.compression));
       // Shade only surfaces already behind this sphere. No halo in the air.

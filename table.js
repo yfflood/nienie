@@ -3,7 +3,8 @@
 // change in pixel density or in the camera scale never changes the wood.
 window.PastryBoard=(()=>{
   const pi=Math.PI;
-  let wood;
+  let surfaces;
+  const views=new WeakMap();
   function maple(){
     const canvas=document.createElement('canvas');
     const w=canvas.width=1024,h=canvas.height=288;
@@ -40,51 +41,20 @@ window.PastryBoard=(()=>{
     }
     return canvas;
   }
-  function paint(canvas,size,zoom,lift,floor,limit){
-    canvas.width=canvas.height=size;
-    const c=canvas.getContext('2d'),unit=size*zoom/2.68;
-    const rx=limit*.99,ry=.19;
-    c.imageSmoothingQuality='high';
-    c.translate(size*.5,size*.5+(.24-lift-floor-.015)*unit);
-    c.scale(rx*unit,ry*unit);
-    const ellipse=(x,y,w,h,color)=>{
-      c.beginPath();c.ellipse(x,y,w,h,0,0,2*pi);
-      c.fillStyle=color;c.fill();
-    };
+  // The lacquer, inlay and end grain are painted once in board space. The
+  // camera only changes the rim profile and foreshortening, never the grain.
+  function materials(){
+    const wood=maple();
+    const top=document.createElement('canvas');
+    top.width=1024;top.height=384;
+    const c=top.getContext('2d');
+    c.setTransform(512,0,0,192,512,192);
     const grad=(axis,stops)=>{
       const g=c.createLinearGradient(...axis);
       for(const [t,color] of stops)g.addColorStop(t,color);
       return g;
     };
-    wood??=maple();
-    // Soft grounding penumbra, disappearing before the front of the stage.
-    c.save();c.translate(.016,.63);c.scale(.99,1.04);
-    const shadow=c.createRadialGradient(0,0,.67,0,0,1);
-    shadow.addColorStop(0,'#6d4b535f');shadow.addColorStop(.62,'#5b587131');shadow.addColorStop(1,'#53597c00');
-    ellipse(0,0,1,1,shadow);c.restore();
-    // The front half of the turned profile. Every band includes the wall
-    // up to the next bevel, so no vertical seam can show at a grazing angle.
-    const side=(r,y,paint)=>{
-      c.beginPath();c.arc(0,0,r,pi,2*pi);
-      c.arc(0,y,r,0,pi);c.closePath();
-      c.fillStyle=paint;c.fill();
-    };
-    const across=[-1,0,1,0];
-    side(.976,.46,grad(across,[[0,'#dc8546'],[.38,'#b96238'],[.89,'#a85433'],[1,'#c48056']]));
-    side(.992,.394,grad(across,[[0,'#ffb860'],[.32,'#e08c46'],[.83,'#b66035'],[1,'#dc915d']]));
-    side(1,.30,grad(across,[[0,'#e89750'],[.13,'#ffcd85'],[.32,'#ffb96b'],[.7,'#e48543'],[.93,'#d3733e'],[1,'#ffc582']]));
-    c.save();c.clip();
-    // The curved roll-off catches a long reflection above the vertical wall.
-    const roll=c.createRadialGradient(0,.265,.68,0,.16,1.14);
-    roll.addColorStop(0,'#fff5bb00');roll.addColorStop(.48,'#fff6c2e5');
-    roll.addColorStop(.63,'#ffdf9c9e');roll.addColorStop(.77,'#ffe3b500');roll.addColorStop(1,'#934b2538');
-    c.fillStyle=roll;c.fillRect(-1,-1,2,2.4);
-    c.globalCompositeOperation='multiply';c.globalAlpha=.46;
-    c.drawImage(wood,-1,.08,2,1.4);c.restore();
-    // Beveled shoulder with a warm key from upper left and a cool rim.
-    ellipse(0,.042,.997,.997,grad(across,[[0,'#ffe099'],[.23,'#ffffdb'],[.63,'#ffdd99'],[.89,'#f8ba6f'],[1,'#fff1c5']]));
-    ellipse(0,0,.975,.975,'#fff0c1');
-    c.save();c.clip();
+    c.save();c.beginPath();c.arc(0,0,.975,0,2*pi);c.clip();
     c.drawImage(wood,-1,-1,2,2);
     c.fillStyle=grad([-1,-.55,1,.8],[[0,'#fffde2a3'],[.26,'#fffcd844'],[.66,'#ef9b4422'],[1,'#cf67343d']]);
     c.fillRect(-1,-1,2,2);c.restore();
@@ -93,6 +63,66 @@ window.PastryBoard=(()=>{
       c.beginPath();c.arc(0,y,.907,0,pi*2);
       c.strokeStyle=color;c.lineWidth=width;c.stroke();
     }
+    const across=[-1,0,1,0];
+    const shadow=c.createRadialGradient(0,0,.67,0,0,1);
+    shadow.addColorStop(0,'#6d4b535f');shadow.addColorStop(.62,'#5b587131');shadow.addColorStop(1,'#53597c00');
+    // Tint the end grain here instead of compositing a multiply pass at
+    // every camera angle. Only the front part of this texture is visible.
+    const wall=document.createElement('canvas');
+    wall.width=1024;wall.height=160;
+    const side=wall.getContext('2d');
+    side.setTransform(512,0,0,100,512,0);
+    side.fillStyle=grad(across,[[0,'#e89750'],[.13,'#ffcd85'],[.32,'#ffb96b'],[.7,'#e48543'],[.93,'#d3733e'],[1,'#ffc582']]);
+    side.fillRect(-1,0,2,1.6);
+    side.globalCompositeOperation='multiply';side.globalAlpha=.46;
+    side.drawImage(wood,-1,.08,2,1.4);
+    return {top,wall,shadow,
+      bottom:grad(across,[[0,'#dc8546'],[.38,'#b96238'],[.89,'#a85433'],[1,'#c48056']]),
+      bevel:grad(across,[[0,'#ffb860'],[.32,'#e08c46'],[.83,'#b66035'],[1,'#dc915d']]),
+      shoulder:grad(across,[[0,'#ffe099'],[.23,'#ffffdb'],[.63,'#ffdd99'],[.89,'#f8ba6f'],[1,'#fff1c5']])
+    };
+  }
+  function paint(canvas,size,zoom,lift,floor,limit,depth=.19){
+    const unit=size*zoom/2.68,cy=size*.5+(.24-lift-floor-.015)*unit;
+    const rx=Math.min(limit*.99,1.34/zoom-.003);
+    // Elliptical projection of a circular top. The wall is perpendicular
+    // to that plane: its apparent thickness follows cos(camera elevation).
+    const room=(size-cy)/unit;
+    const ry=Math.min(.51,Math.max(.19,depth),(room-.12)/1.04);
+    if(!(rx>.19&&ry>0))return;
+    const last=views.get(canvas);
+    if(canvas.width!==size||canvas.height!==size){
+      canvas.width=canvas.height=size;
+    }else if(last&&last.cy===cy&&last.rx===rx&&last.ry===ry&&last.unit===unit)return;
+    const c=canvas.getContext('2d');
+    if(last&&last.size===size)c.clearRect(0,last.start,size,last.end-last.start);
+    else c.clearRect(0,0,size,size);
+    views.set(canvas,{cy,rx,ry,unit,size,start:Math.floor(cy-ry*unit)-2,end:Math.ceil(cy+(1.04*ry+.12)*unit)+2});
+    const mat=surfaces??=materials();
+    const wall=.19/ry*Math.sqrt(Math.max(0,(rx*rx-ry*ry)/(rx*rx-.19*.19)));
+    c.save();
+    c.setTransform(rx*unit,0,0,ry*unit,size*.5,cy);
+    c.imageSmoothingQuality='medium';
+    c.save();c.translate(.016,.63*wall);c.scale(.99,1.04);
+    c.beginPath();c.arc(0,0,1,0,2*pi);c.fillStyle=mat.shadow;c.fill();c.restore();
+    const side=(r,y,color)=>{
+      c.beginPath();c.arc(0,0,r,pi,2*pi);
+      c.arc(0,y*wall,r,0,pi);c.closePath();
+      c.fillStyle=color;c.fill();
+    };
+    side(.976,.46,mat.bottom);
+    side(.992,.394,mat.bevel);
+    side(1,.30,mat.bevel);
+    c.save();c.clip();
+    c.drawImage(mat.wall,-1,0,2,1.6);
+    // Keep the shoulder highlight tangent to the rotating front bevel.
+    const roll=c.createRadialGradient(0,.265*wall,1-.32*wall,0,.16*wall,1+.14*wall);
+    roll.addColorStop(0,'#fff5bb00');roll.addColorStop(.48,'#fff6c2e5');
+    roll.addColorStop(.63,'#ffdf9c9e');roll.addColorStop(.77,'#ffe3b500');roll.addColorStop(1,'#934b2538');
+    c.fillStyle=roll;c.fillRect(-1,-1,2,2.4);c.restore();
+    c.beginPath();c.arc(0,.042*wall,.997,0,2*pi);c.fillStyle=mat.shoulder;c.fill();
+    c.drawImage(mat.top,-1,-1,2,2);
+    c.restore();
   }
   return {paint};
 })();
