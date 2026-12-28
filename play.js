@@ -379,7 +379,7 @@
   function pullHint(){
     const {removed,keys}=tray.mount,n=removed.length;
     if(tray.mount.overhead)return tray.done<n?'长按捏碎 · 已捏 '+tray.done+'/'+n:'拖动软馅翻折';
-    if(!n)return keys?'轻点抠下数字，长按捏碎':'轻点剥玉米，长按捏碎';
+    if(!n)return keys?'轻点抠下按键，长按捏碎':'轻点剥玉米，长按捏碎';
     if(!tray.remaining)return '逐个揉捏，提起往下甩';
     if(n===tray.total)return '已捏 '+tray.done+'/'+n;
     const count=(keys?'已抠 ':'已剥 ')+n+'/'+tray.total;
@@ -457,7 +457,7 @@
       b.setAttribute('aria-pressed',i===id);
     });
     tabs.forEach((b,i)=>b.setAttribute('aria-pressed',i===group));
-    toy.setAttribute('aria-label',tray?.mount?(tray.mount.keys?'抠下并捏碎计算器数字键':'逐粒剥玉米，长按捏碎'):
+    toy.setAttribute('aria-label',tray?.mount?(tray.mount.keys?'抠下并捏碎计算器按键':'逐粒剥玉米，长按捏碎'):
       (tray?'逐颗捏开':'捏一捏')+flavors[id].name);
     showProgress();measure();blink();
   }

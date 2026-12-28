@@ -19,7 +19,7 @@ window.PickApart=(()=>{
     projection.fallback(ctx,id);
     if(keys){
       ctx.setTransform(208/2.68,0,0,208/2.68,104,104);
-      CalculatorToy.drawDigit(ctx,b.index,0,-.07,.96);
+      CalculatorToy.drawKey(ctx,part.legend,0,-.07,.96);
     }
     sprites.set(key,tile);
     return tile;
@@ -98,7 +98,7 @@ window.PickApart=(()=>{
       this.mesh.indices.fill(0,first,first+count);
       this.renderer.takeOut?.(this.mesh,b.index);
       this.removed.push(b.index);
-      if(this.keys)this.readout=(this.readout+b.index).slice(-6);
+      if(this.keys)this.readout=(this.readout+b.home.part.legend).slice(-6);
       this.projection.setView(this.pose);
       this.dirty=true;
       this.notify(this,b);
