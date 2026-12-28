@@ -9,6 +9,7 @@ window.SugarToy = (() => {
     attribute float exposure;
     uniform vec4 touch1, touch2, stretch, pose;
     uniform vec2 tilt;
+    uniform mat3 view;
     uniform float honking;
     varying vec3 vPoint, vNormal;
     varying vec2 vWaxPoint;
@@ -17,6 +18,7 @@ window.SugarToy = (() => {
     // Rotations about the middle of the filling keep the fingers registered
     // with the pressure map even when the surface tilts in front of it.
     vec3 turn(vec3 p){
+      p=view*(p-vec3(0.,.24,0.))+vec3(0.,.24,0.);
       vec2 c=sqrt(1.-tilt*tilt);
       p.xz=mat2(c.x,-tilt.x,tilt.x,c.x)*p.xz;
       p.y-=.24;
@@ -72,7 +74,8 @@ window.SugarToy = (() => {
     uniform vec3 centerTint, waxTint;
     uniform vec3 coat;
     uniform sampler2D face, cracks;
-    uniform float damage, printed, film;
+    uniform float damage, printed, film, wrapPrint;
+    uniform vec4 sidePrint;
     float lobe(vec3 n, vec3 light, float falloff) {
       return pow(max(0.,dot(n,normalize(light))),falloff);
     }
@@ -109,7 +112,12 @@ window.SugarToy = (() => {
         gl_FragColor=vec4(glass*alpha,alpha);
         return;
       }
-      vec4 paint=texture2D(face,.5+.5*vPoint.xy);
+      // Switch projection planes on the far cheek. Both eyes sample the
+      // same live face texture, so their expressions change together.
+      bool onSide=sidePrint.w!=0. && vPoint.x<sidePrint.w;
+      vec2 uv=vPoint.xy;
+      if(onSide)uv.x=dot(vec3(vPoint.xz,1.),sidePrint.xyz);
+      vec4 paint=texture2D(face,.5+.5*uv);
       float body=1.-step(0.,vColor.w);
       float ao=abs(vColor.w);
       float mainMat=body+(1.-body)*step(1.5,vColor.w);
@@ -120,7 +128,7 @@ window.SugarToy = (() => {
       vec3 wax2=mix(centerTint,vec3(1.,.58,.45),.51);
       base=mix(base,mix(wax1,wax2,peel2),peel1);
       // Prints sit under the clear coat and receive the same curved light.
-      float decal = paint.a * body * step(0.,vPoint.z) * (1.-printed*peel1);
+      float decal = paint.a * body * (onSide?1.:max(wrapPrint,step(0.,vPoint.z))) * (1.-printed*peel1);
       base=mix(base,paint.rgb,decal);
       float milk=smoothstep(.54,.98,min(base.r,min(base.g,base.b)));
       float value=dot(base,vec3(.27,.6,.13));
@@ -182,9 +190,9 @@ window.SugarToy = (() => {
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const sub=(a,b)=>a.map((x,i)=>x-b[i]);
   const stride=11, meshes = [];
-  function buildMesh(id) {
-    if(meshes[id])return meshes[id];
-    const parts = shapes(id), verts=[], indices=[];
+  function buildMesh(id,subset=null) {
+    if(!subset&&meshes[id])return meshes[id];
+    const parts = subset??shapes(id), verts=[], indices=[];
     let filmOffset;
     for(const m of parts) {
       m.rot=[m.rxAngle,m.ryAngle,m.rzAngle].flatMap(v=>[sin(v),cos(v)]);
@@ -233,13 +241,14 @@ window.SugarToy = (() => {
       const color=rgb(m.color);
       const sameMat = m.core||m.color===parts[0].color;
       const sp=x=>Math.sign(x)*pow(abs(x),m.power);
+      const radial=m.radialPower?x=>Math.sign(x)*pow(abs(x),m.radialPower):sp;
       function point(u,v) {
         if(m.ring) {
           const [a,b,c]=rotate([(m.ring+m.rx*cos(v))*cos(u),(m.ring+m.ry*cos(v))*sin(u),m.rz*sin(v)],m.rot);
           return [m.x+a,m.y+b,m.z+c];
         }
         const y=sp(sin(v)), h=sp(cos(v))*(1-y*m.taper);
-        const x=h*sp(sin(u)),z=h*sp(cos(u));
+        const x=h*radial(sin(u)),z=h*radial(cos(u));
         const relief=m.relief&&z>0?m.relief(x,y,z):0;
         const [a,b,c]=rotate([m.rx*x,m.ry*y,m.rz*z+relief],m.rot);
         return [m.x+a,m.y+b,m.z+c];
@@ -274,7 +283,9 @@ window.SugarToy = (() => {
     function inside(x,y) {
       return abs(x)<1.25&&map[Math.floor((y+.90)*64)*size+Math.floor((x+1.25)*64)]===1;
     }
-    return meshes[id]={vertices,indices:new Uint16Array(indices),inside,solid:filmOffset??indices.length};
+    const mesh={vertices,indices:new Uint16Array(indices),inside,solid:filmOffset??indices.length};
+    if(!subset)meshes[id]=mesh;
+    return mesh;
   }
 
   function surface(size) {
@@ -295,7 +306,7 @@ window.SugarToy = (() => {
     gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
     const un = {};
-    for(const key of ['face','cracks','centerTint','waxTint','touch1','touch2','pose','stretch','damage','printed','honking','film','coat','tilt'])
+    for(const key of ['face','cracks','centerTint','waxTint','touch1','touch2','pose','stretch','damage','printed','honking','film','coat','tilt','view','wrapPrint','sidePrint'])
       un[key]=gl.getUniformLocation(prog,key);
     const tex=[];
     function upload(i,img) {
@@ -324,8 +335,8 @@ window.SugarToy = (() => {
     const mainBuffers=[gl.createBuffer(),gl.createBuffer()];
     bind(mainBuffers);
     let model, id, lastFace, lastMask;
-    function choose(n) {
-      model=buildMesh(n);id=n;lastFace=lastMask=null;
+    function choose(n,subset=null) {
+      model=buildMesh(n,subset);id=n;lastFace=lastMask=null;
       gl.bufferData(gl.ARRAY_BUFFER,model.vertices,gl.STATIC_DRAW);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);
       gl.uniform3fv(un.centerTint,rgb(flavors[n].core));
@@ -335,11 +346,14 @@ window.SugarToy = (() => {
       const coat=f.coat??(f.sound==='fruit'?[.94,.67,.83]:
         f.sound==='wafer'?[.58,.99,.62]:f.sound==='toy'?[.84,.78,.43]:[.87,.77,.73]);
       gl.uniform3fv(un.coat,coat);
+      gl.uniform1f(un.wrapPrint,f.wrapPrint?1:0);
+      gl.uniform4fv(un.sidePrint,f.sidePrint??zero);
       gl.uniform1f(un.printed,flavors[n].build&&!flavors[n].keepPaint?1:0);
       return model.inside;
     }
-    const zero=[0,0,0,0];
-    function draw({expression='smile',mask=null,version=0,pose=[0,0,0,1],stretch=zero,one=zero,two=zero,honking=0,tilt=[0,0]}={}) {
+    const zero=[0,0,0,0],front=[1,0,0,0,1,0,0,0,1];
+    function draw({expression='smile',mask=null,version=0,pose=[0,0,0,1],stretch=zero,one=zero,two=zero,honking=0,tilt=[0,0],view=front}={}) {
+      gl.uniformMatrix3fv(un.view,false,view);
       if(lastFace!==expression) {
         paintFace(face,id,expression);upload(0,face.canvas);lastFace=expression;
       }

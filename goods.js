@@ -1,35 +1,41 @@
 'use strict';
 window.Goods = (() => {
-  const {PI,sin,cos}=Math;
+  const {PI}=Math;
   const goose={
     name:'大白鹅',shell:'#fffbef',core:'#ffe39b',chip:'#ffaf2d',tint:'#ccf3ff',
     sound:'toy',cue:'goose',lift:.006,keepPaint:true,animated:true,coat:[.89,.72,.69],
+    // Mirror the live expression onto the far cheek of the turned head.
+    sidePrint:[.46,-.89,-.001,-.46],
     build(p) {
       const white=this.shell;
       // A stout goose in a little knotted red neckerchief.
       p(.082,-.243,0,.793,.462,.579,white,{power:.88,taper:.15,detail:34});
-      p(.714,-.107,-.12,.237,.337,.188,white,{rzAngle:-.719,taper:.32});
+      p(.714,-.107,-.057,.237,.337,.188,white,{rzAngle:-.719,taper:.32});
       p(-.238,.283,-.031,.303,.582,.313,white,{power:.8});
       p(-.284,.759,.091,.498,.459,.424,white,{power:.92,body:true,detail:42});
       p(-.237,1.201,.014,.074,.142,.071,white,{rzAngle:-.52,taper:.29});
       p(-.137,1.175,.024,.065,.129,.054,white,{rzAngle:-.97,taper:.31});
       for(const k of [-1,1]) {
-        p(k*.353,-.686,.118,.239,.109,.259,'#ffa112',{power:.72,ryAngle:k*.28});
+        p(.015+k*.338,-.674,k*.194,.25,.122,.235,'#ffa112',{power:.72,ryAngle:.26+k*.14});
+        // Turn the fluted surface outwards on both wings.
+        p(.279,-.224,k*.47,.424,.25,.18,white,{rzAngle:.151,rxAngle:k<0?PI:0,ryAngle:k*.28,taper:k*.09,detail:44,
+          relief(x,y,z){
+            const crest=k*y+.12*(1-x*x);
+            const taper=Math.min(1,Math.max(0,(x+.4)*2))*Math.min(1,z*3);
+            return -.018*taper*(Math.exp(-96*(crest-.18)**2)+Math.exp(-96*(crest+.25)**2));
+          }});
       }
-      p(.279,-.224,.433,.414,.241,.164,white,{rzAngle:.151,ryAngle:.28,taper:.09,detail:56,
-        // Two shallow flutes pressed into the curved wing.
-        relief(x,y,z){
-          const crest=y+.12*(1-x*x);
-          const taper=Math.min(1,Math.max(0,(x+.4)*2))*Math.min(1,z*3);
-          return -.018*taper*(Math.exp(-96*(crest-.18)**2)+Math.exp(-96*(crest+.25)**2));
-        }});
-      p(-.271,.15,.077,.405,.109,.397,'#ee3b45',{power:.77,rzAngle:-.103});
-      p(-.04,.09,.415,.117,.113,.094,'#ff5b46');
-      p(.089,.035,.51,.091,.214,.055,'#ff3442',{power:.82,rzAngle:.982,taper:-.184});
-      p(-.059,-.037,.51,.081,.163,.051,'#ea1833',{rzAngle:-.145,taper:.25});
-      p(-.65,.606,.383,.285,.083,.174,'#f57519',{power:.82,jaw:true});
-      p(-.661,.683,.396,.316,.103,.183,'#ffa311',{power:.84,rzAngle:.056});
-      p(-.73,.714,.56,.025,.012,.01,'#994416');
+      p(-.249,.188,-.024,.419,.111,.444,'#ee3b45',{power:.77,rzAngle:-.087,detail:32});
+      p(-.066,.123,.401,.121,.117,.105,'#ff5b46');
+      p(.078,.054,.483,.091,.214,.066,'#ff3442',{power:.82,rzAngle:.982,taper:-.184});
+      p(-.081,-.018,.478,.081,.163,.058,'#ea1833',{rzAngle:-.145,taper:.25});
+      // The bill points diagonally towards the viewer. Its inner end stays
+      // inside the head as the lower jaw swings about the honk hinge.
+      p(-.653,.606,.402,.338,.083,.21,'#f57519',{power:.82,ryAngle:.685,jaw:true,detail:24});
+      p(-.669,.683,.426,.371,.103,.22,'#ffa311',{power:.84,ryAngle:.685,rzAngle:.056,detail:26});
+      for(const k of [-1,1]) {
+        p(-.842+k*.081,.746+k*.0045,.567+k*.099,.031,.013,.017,'#994416',{rxAngle:k*.29,ryAngle:.685,rzAngle:.18});
+      }
     },
     paint(ctx,oval,path,mood){
       if(mood==='press'||mood==='joy')path('M-.397 -.793 Q-.32 -.896 -.244 -.793','#402228',.033);
@@ -50,7 +56,7 @@ window.Goods = (() => {
   const clock={
     name:'小闹钟',shell:'#ff493c',core:'#fff3bd',chip:'#e74039',tint:'#ffe2bc',sound:'toy',cue:'bell',
     build(p){
-      p(0,.127,0,.862,.838,.379,this.shell,{power:.979,detail:52});
+      p(0,.127,0,.862,.838,.389,this.shell,{power:.91,detail:52});
       for(const k of [-1,1]){
         p(.47*k,-.614,-.01,.085,.22,.115,'#502c34',{power:.6,rzAngle:k*.55});
         p(.54*k,.772,-.04,.055,.278,.056,'#53323d',{power:.71,rzAngle:-k*.56});
@@ -59,8 +65,20 @@ window.Goods = (() => {
       }
       p(0,1.004,-.072,.036,.195,.043,'#563030');
       p(0,1.192,-.061,.132,.074,.069,'#ffc226',{power:.51});
-      p(0,.127,.28,.754,.745,.135,'#ffba27',{core:true,detail:47});
+      p(0,.127,.253,.754,.745,.163,'#ffba27',{core:true,detail:47});
       p(0,.127,.349,.691,.681,.124,'#fff7da',{body:true,detail:46});
+      // Enamel back plate, winding key and sound vents.
+      p(0,.127,-.286,.586,.567,.148,'#ba2731',{detail:32});
+      p(0,.127,-.305,.552,.537,.147,'#ff6450',{detail:32});
+      p(0,.163,-.443,.136,.136,.058,'#873035',{detail:16});
+      p(0,.163,-.523,.078,.078,.107,'#ffae27',{power:.7,detail:14});
+      p(0,.163,-.61,.098,.052,.044,'#ffc731',{power:.6});
+      for(const k of [-1,1]) {
+        p(k*.14,.163,-.607,.036,.036,.042,'#ffce43',{ring:.093,detail:16});
+        p(k*.415,.127,-.39,.042,.042,.03,'#ffc433');
+        p(k*.099,-.137,-.418,.024,.072,.025,'#a32f37',{power:.65,rxAngle:.17});
+      }
+      p(0,-.12,-.426,.024,.09,.025,'#a32f37',{power:.65,rxAngle:.15,detail:12});
     },
     paint(ctx,oval,path){
       ctx.translate(0,-.127);
@@ -74,12 +92,20 @@ window.Goods = (() => {
     }
   };
   const soda={
-    name:'汽水罐',shell:'#ff8518',core:'#ffffb1',chip:'#f7580d',tint:'#fff1c8',sound:'soda',cue:'fizz',lift:.012,
+    name:'汽水罐',shell:'#ff8518',core:'#ffffb1',chip:'#f7580d',tint:'#fff1c8',sound:'soda',cue:'fizz',lift:.012,wrapPrint:true,
     build(p){
-      p(0,.182,0,.636,.874,.633,this.shell,{body:true,power:.31,detail:62});
-      for(const k of [-1,1])p(0,.182+k*.884,.01,.596,.092,.575,'#b0c6dc',{power:.49,detail:36});
-      p(0,1.104,.163,.526,.028,.464,'#69839c',{power:.56,detail:24});
-      p(.059,1.152,.061,.213,.07,.094,'#d2e6ee',{rzAngle:-.194,power:.68});
+      // A circular cross section with flat ends, rolled rims and a pull tab.
+      const wall={power:.31,radialPower:1};
+      p(0,.182,0,.636,.874,.636,this.shell,{...wall,body:true,detail:62});
+      for(const k of [-1,1]) {
+        p(0,.182+k*.855,0,.567,.068,.567,'#a5bcd4',{...wall,detail:32});
+        p(0,.182+k*.9,0,.046,.046,.045,'#c8dbec',{ring:.533,rxAngle:PI/2,detail:26});
+      }
+      p(0,-.731,0,.395,.022,.395,'#91aac4',{...wall,detail:22});
+      p(0,1.09,.25,.153,.021,.132,'#627f9b',{power:.65,detail:18});
+      p(0,1.12,-.156,.044,.044,.034,'#e7f4ff',{ring:.135,rxAngle:PI/2,detail:16});
+      p(0,1.118,.059,.102,.037,.103,'#e7f4ff',{power:.5,detail:14});
+      p(0,1.151,.048,.047,.023,.047,'#a2bad0');
     },
     paint(ctx,oval,path){
       path('M-.69 .212 Q-.102 -.26 .656 -.022L.65 .388 Q-.044 .203 -.65 .67Z','#ffcf28');
@@ -99,6 +125,8 @@ window.Goods = (() => {
     name:'游戏机',shell:'#9971fa',core:'#ffe5f3',chip:'#8a4dd0',tint:'#e9d9ff',sound:'toy',cue:'pixel',
     build(p){
       p(0,.222,0,.71,.985,.271,this.shell,{power:.28,detail:52});
+      p(0,.222,0,.716,.99,.021,'#7753bd',{power:.28,detail:32});
+      p(-.697,.632,.095,.032,.155,.041,'#543975',{power:.56,detail:14});
       p(0,.548,.276,.588,.49,.105,'#393960',{power:.255,detail:37});
       p(0,.548,.341,.501,.383,.076,'#96edcb',{power:.216,body:true,detail:48});
       p(-.361,-.276,.302,.214,.076,.065,'#392853',{power:.43});
@@ -106,7 +134,17 @@ window.Goods = (() => {
       for(const k of [-1,1]){
         p(.357+k*.131,-.272+.064*k,.313,.113,.114,.07,k===1?'#ff4f82':'#ffbd31');
         p(.092*k,-.572,.273,.064,.027,.041,'#473155',{rzAngle:.2,power:.62});
+        for(const y of [-.493,.925])p(.539*k,y,-.265,.042,.042,.022,'#644295');
       }
+      // A cartridge with a tiny heart label and a latched battery cover.
+      p(0,.716,-.263,.443,.369,.049,'#573880',{power:.32,detail:22});
+      p(0,.763,-.292,.387,.348,.063,'#cdbdff',{power:.29,detail:22});
+      p(0,.743,-.348,.293,.212,.024,'#fff1d9',{power:.32,detail:16});
+      for(const k of [-1,1])p(k*.055,.749,-.37,.071,.142,.02,'#ff5284',{rzAngle:-k*.719,detail:14});
+      p(0,-.214,-.262,.413,.351,.048,'#714ab8',{power:.32,detail:22});
+      p(0,-.214,-.279,.389,.327,.05,'#b090ff',{power:.32,detail:22});
+      p(0,.07,-.329,.122,.057,.031,'#664398',{power:.52});
+      for(const y of [-.148,-.224,-.3])p(0,y,-.329,.174,.015,.013,'#d3b7ff',{power:.55});
     },
     paint(ctx,oval,path){
       const map=['0110110','1111111','1111111','0111110','0011100','0001000'];
@@ -131,9 +169,22 @@ window.Goods = (() => {
       p(.079,.214,.529,.411,.412,.129,'#464263',{detail:40,core:true});
       p(.079,.214,.61,.328,.326,.141,'#282854',{detail:36,core:true});
       p(.137,.135,.712,.206,.169,.037,'#5457b8',{detail:24,core:true});
-      p(-.036,.352,.76,.088,.094,.036,'#f4ffff');
+      p(-.036,.352,.728,.088,.094,.039,'#f4ffff',{rxAngle:-.2,ryAngle:-.15,detail:16});
       p(.128,.087,.753,.075,.041,.019,'#7acff4',{rzAngle:.212});
       p(.25,.215,.741,.033,.034,.022,'#f4ffff');
+      // Through-viewfinder, film door, counter and film ejection slot.
+      p(-.64,.644,-.327,.215,.152,.069,'#3b3756',{power:.43});
+      p(-.64,.644,-.384,.156,.091,.063,'#96e0ff',{power:.41});
+      p(-.596,.675,-.445,.052,.014,.009,'#f6ffff');
+      p(.686,.627,-.354,.102,.105,.041,'#ffb635',{detail:14});
+      p(.686,.627,-.392,.061,.063,.018,'#3b3756');
+      p(.662,.646,-.41,.014,.015,.008,'#fff8de');
+      p(0,.039,-.344,.792,.338,.056,'#2677a6',{power:.34,detail:26});
+      p(0,.039,-.361,.757,.308,.057,'#69c7e4',{power:.34,detail:26});
+      p(0,.134,-.411,.465,.083,.025,'#2889b6',{power:.46});
+      p(0,.134,-.43,.414,.035,.022,'#3b3756',{power:.46});
+      p(.758,.029,-.402,.061,.113,.043,'#ffbd37',{power:.49,detail:14});
+      for(const k of [-1,1])p(-.758,.037+k*.15,-.389,.044,.068,.044,'#2383ae',{power:.52});
     }
   };
   return [goose,clock,game,camera,soda];

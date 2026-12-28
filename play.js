@@ -66,7 +66,7 @@
     button.className='flavor';button.style.setProperty('--tint',f.tint);
     if(f.name.length>=4)button.classList.add('long');
     button.setAttribute('aria-label',f.name);
-    button.innerHTML='<img src="mochi-'+i+'.webp?v=9" draggable="false" alt=""><span>'+f.name+'</span>';
+    button.innerHTML='<img src="mochi-'+i+'.webp?v=11" draggable="false" alt=""><span>'+f.name+'</span>';
     if(filling(f)){
       const [name,color,dark]=filling(f);
       button.title=f.name+' · '+name+'流心';
@@ -118,9 +118,12 @@
   // Use exactly the same openings on browsers without WebGL.
   function flatRenderer(canvas) {
     const ctx=canvas.getContext('2d');
-    let image;
+    const paint=document.createElement('canvas').getContext('2d');
+    paint.canvas.width=paint.canvas.height=520;
+    let image,lastView;
     return {
       choose(i) {
+        lastView=null;
         image=tiles[i].firstChild;
         if(!image.complete)image.addEventListener('load',()=>{dirty=true;request();},{once:true});
         return SugarToy.buildMesh(i).inside;
@@ -128,27 +131,30 @@
       draw({transform:[a,b,c,d,tx,ty]}){
         const n=canvas.width;
         ctx.clearRect(0,0,n,n);
-        if(!image.naturalWidth)return;
+        if(lastView!==view){
+          if(turned()||!image.naturalWidth)projector.fallback(paint,id);
+          lastView=view;
+        }
         ctx.save();
         ctx.setTransform(a,b,c,d,n*(.5+tx),n*(.5+ty));
         ctx.translate(0,-lift*zoom*n/2.68);
         ctx.scale(zoom,zoom);
-        ctx.drawImage(image,-n/2,-n/2,n,n);
+        ctx.drawImage(turned()||!image.naturalWidth?paint.canvas:image,-n/2,-n/2,n,n);
         if(version&&shell.remaining) {
           ctx.scale(n/2.68,n/2.68);ctx.translate(-1.25,-1.36);ctx.scale(2.5/768,2.5/768);
           ctx.globalCompositeOperation='source-atop';
           for(let i=0;i<2;i++){
             ctx.fillStyle=i?'#ffae87dc':flavors[id].chip+'88';
             ctx.fill(shell.peels[i]);
-            ctx.strokeStyle='#88463796';ctx.lineWidth=6;ctx.stroke(shell.peels[i]);
-            ctx.strokeStyle='#fff9d9';ctx.lineWidth=2.4;ctx.stroke(shell.peels[i]);
+            ctx.strokeStyle='#88463796';ctx.lineWidth=6;ctx.stroke(shell.rims[i]);
+            ctx.strokeStyle='#fff9d9';ctx.lineWidth=2.4;ctx.stroke(shell.rims[i]);
           }
           ctx.strokeStyle='#502833cc';ctx.lineWidth=3.9;ctx.stroke(shell.fissures);
           ctx.save();ctx.translate(-1.8,-2);
           ctx.strokeStyle='#fffbe2ee';ctx.lineWidth=2.2;ctx.stroke(shell.fissures);
           ctx.restore();
           if(layerCounts[2]){
-            ctx.strokeStyle='#fff7dd';ctx.lineWidth=4;ctx.stroke(shell.holes);
+            ctx.strokeStyle='#fff7dd';ctx.lineWidth=4;ctx.stroke(shell.rims[2]);
             ctx.globalCompositeOperation='destination-out';
             ctx.fillStyle='#fff';ctx.fill(shell.holes);
           }
@@ -179,13 +185,62 @@
     shadow.style.top=(50+100*(.24-lift-baseY)*zoom/2.68)+'%';
     shadow.style.opacity=String((tray?.55:1)/(1+airborne*2.55));
     const width=(span+.12*airborne)*zoom/.78;
-    shadow.style.transform='translateX('+(x*unit)+'px) scale('+width+','+(.82+.6*airborne)+')';
+    shadow.style.transform='translateX('+(x*unit)+'px) scale('+width+','+(.82+.6*airborne+.59*(body?.spread??0))+')';
   }
   const identity=[1,0,0,1,0,0];
   let gelPose=identity;
   let dirty=true, blinkTimer, blinkUntil=0, expression, finishAt=0, popAt=0;
   let pose, version=0, unit=1, originX, originY, zoom=1, lift=0;
   const pointers=new Map();
+  const orbit=$('#orbit');
+  let projector,view,azimuth=0,elevation=0,turnDue=false,gesture=null;
+  function turned(){return Math.abs(azimuth)+Math.abs(elevation)>.001;}
+  function orientation(){
+    const c=Math.cos(azimuth),s=Math.sin(azimuth),a=Math.cos(elevation),b=Math.sin(elevation);
+    // Column-major local-to-view rotation, shared by drawing and ray picking.
+    return new Float32Array([c,b*s,-a*s, 0,a,b, s,-b*c,a*c]);
+  }
+  function labelView(){
+    const back=turned();
+    orbit.classList.toggle('turned',back);
+    const label=back?'回正':'转动';
+    if(orbit.lastElementChild.textContent!==label){
+      orbit.lastElementChild.textContent=label;
+      orbit.title=back?'轻点回正，拖动继续旋转':'拖动旋转，轻点查看侧面';
+    }
+  }
+  function rotateTo(x,y){
+    azimuth=Math.atan2(Math.sin(x),Math.cos(x));
+    elevation=clamp(y,-1.55,1.55);
+    turnDue=true;request();
+  }
+  // Coalesce touch events. Each visible frame needs at most one depth pass.
+  function applyView(){
+    if(!turnDue)return;
+    turnDue=false;
+    view=orientation();
+    if(tray)tray.setView(view);
+    else{
+      if(shell.remaining){
+        projector.setView(view);
+        const before=shell.hasOpening;
+        shell.reproject(view);
+        if(shell.hasOpening!==before)showHint();
+        if(version)version++;
+      }
+      if(clay){
+        clay.turn(view);
+        body?.reorient();
+        if(syrup?.active)for(const s of syrup.streams){
+          if(!s.anchor)continue;
+          const p=projector.project(s.anchor);
+          syrup.bind(s,clay,p.x,p.y);
+        }
+      }
+    }
+    labelView();
+    dirty=true;
+  }
   const spring=(k=265,c=21)=>({value:0,v:0,k,c});
   let squash, pinch, yaw, pitch, angle=0, pivot=0, hands, lastHonk=-Infinity, callLength=0;
   const hand=()=>({force:spring(475,29),dent:[0,0,0,9],grip:[0,0,0,0],x:spring(),y:spring()});
@@ -232,11 +287,13 @@
   }
   function revealFilling(){
     clay=new Slime(slimeCanvas,hit,flavors[id],liquid?.slice(1),lift,zoom,reduced);
+    clay.bindVolume(projector,view);
     resizeClay();
-    slimeCanvas.hidden=false;
+    slimeCanvas.hidden=!shell.hasOpening;
   }
   function freeFilling(){
     clearTimeout(blinkTimer);
+    slimeCanvas.hidden=false;
     wrapper.classList.add('kneading');
     slimeCanvas.style.transform='';
     gelPose=identity;
@@ -265,7 +322,7 @@
     cancelAll();
     if(tray)tray.round();
     else {
-      clay.make();resizeClay();syrup?.rebind(clay);
+      clay.make();clay.bindVolume(null,view);resizeClay();syrup?.rebind(clay);
       body=new GelBody(clay,baseY,sideLimit,impact,reduced);
     }
     sfx.unlock();sfx.squish(.9);
@@ -279,13 +336,17 @@
     percent.textContent=pct+'%';meter.setAttribute('aria-valuenow',pct);
     meter.hidden=!pct;tools.hidden=!!pct;
     if(tray)toy.dataset.pieces=tray.balls.map(b=>b.depth).join(',');
+    showHint();
+  }
+  function showHint(){
+    const pct=shell.remaining;
     const text=tray?(!pct?'逐颗拎起，往下甩':
       (tray.done?'拎起往下甩':'按住一颗捏碎')+' · 已开 '+tray.done+'/'+tray.total):
       !pct?'上提下甩，双指揉拉':
-      layerCounts[2]?'按住碎蜡皮，拖动拉丝':
+      layerCounts[2]?(shell.hasOpening?'拖软馅拉丝，滑空白处旋转':'按住这面，捏开新破口'):
       layerCounts[1]?(liquid?'再捏一层就爆浆':'再捏一层，露出软馅'):
       layerCounts[0]?(liquid?'再捏两层就爆浆':'再捏两层，露出软馅'):
-      version?'继续按住，逐层捏碎':liquid?liquid[0]+'爆浆 · 按住捏开三层蜡皮':'轻按出裂纹，按住捏碎三层蜡皮';
+      version?'继续按住，逐层捏碎':'滑动旋转，长按'+(liquid?'爆浆':'捏碎');
     if(hint!==text){hint=text;instruction.textContent=text;}
   }
   function choose(n,pop=false) {
@@ -293,7 +354,8 @@
     sfx.select(item.sound,[1.04,.96,1.1,.92,.87][n%5],item.cue);
     $('.decals').classList.toggle('wide',!!item.build||n===2||n===4);
     if(pop){sfx.unlock();sfx.swap();}
-    pointers.clear();
+    cancelAll();
+    azimuth=elevation=0;turnDue=false;view=orientation();labelView();projector=null;
     body=null;clay=null;slimeCanvas.hidden=true;slimeCanvas.style.transform='';wrapper.classList.remove('kneading');
     wrapper.style.setProperty('--toy-width',n===2?'104vw':n===4?'109vw':'116vw');
     liquid=filling(item);
@@ -303,15 +365,15 @@
     id=n;
     tray=null;delete toy.dataset.pieces;
     if(item.pearls){
-      const atlas=new Image();
-      atlas.onload=()=>{if(tray?.art===atlas){tray.dirty=true;request();}};
-      tray=new PearlTray(item,slimeCanvas,atlas,reduced);
-      atlas.src='pearls-'+n+'.webp?v=9';
+      tray=new PearlTray(item,slimeCanvas,null,reduced);
       shell=tray;hit=null;
       wrapper.classList.add('kneading');slimeCanvas.hidden=false;
       shadow.style.transform='';
     }else{
-      hit=renderer.choose(id);shell=new CandyShell(hit);
+      renderer.choose(id);
+      projector=new ToyProjection(SugarToy.buildMesh(id));
+      hit=(x,y)=>projector.hit(x,y);
+      shell=new WaxVolume(projector);
     }
     $('#roundup').textContent=tray?'分别揉圆':'揉成团';
     $('.again').textContent=tray?(tray.total===4?'再捏一串':'再捏一袋'):'再捏一个';
@@ -407,6 +469,7 @@
       // wax chips are still breaking. It never spawns a shower of new drips.
       const source=shell.exposed(x,y)?{x,y}:hole;
       p.outlet=syrup.spill(source.x,source.y,rnd(.95,1.08),clay);
+      p.outlet.anchor=projector.locate(source.x,source.y);
       sfx.popJuice(pair?1:.84,source.x);
     }
     if(!shell.remaining){
@@ -430,6 +493,7 @@
     else clay.grab(p);
     if(shell.remaining&&syrup&&!p.outlet){
       p.outlet=syrup.spill(p.ox,p.oy,.86,clay);
+      p.outlet.anchor=projector.locate(p.ox,p.oy);
       sfx.popJuice(.61,p.ox);
     }
     p.finger.grip=[p.ox,p.oy,0,0];
@@ -496,29 +560,65 @@
     dirty=true;request();
   }
   function cancelAll(){
+    clearTimeout(gesture?.timer);gesture=null;
     for(const key of pointers.keys())end(key,true);
   }
-  toy.addEventListener('pointerdown',e=>{
-    if(e.button!==0||pointers.size>=2)return;
-    const pt=local(e.clientX,e.clientY);
-    const ball=tray?.pick(pt);
+  function target(pt){
     if(tray){
-      if(!ball)return;
-    }else if(clay&&shell.exposed(pt.x,pt.y)){
-      if(!(body??clay).hit(pt.x,pt.y))return;
-    }else if(!hit(pt.x,pt.y)){
-      // Move near misses just inside the material so the first cracks show.
-      if(hit(pt.x*.91,pt.y*.9)){pt.x*=.91;pt.y*=.9;}
-      else if(hit(pt.x*.82,pt.y-.12)){pt.x*=.82;pt.y-=.12;}
-      else if(flavors[id].ring&&Math.hypot(pt.x,pt.y-.217)<.36){
-        const dir=Math.atan2(pt.y-.217,pt.x);
-        pt.x=.41*Math.cos(dir);pt.y=.217+.41*Math.sin(dir);
-      }else return;
+      const ball=tray.pick(pt);
+      return ball?{pt,ball,soft:!!ball.gel}:null;
     }
+    if(clay&&shell.exposed(pt.x,pt.y)){
+      return (body??clay).hit(pt.x,pt.y)?{pt,soft:true}:null;
+    }
+    if(hit(pt.x,pt.y))return {pt};
+    // Near misses and the centre of a ring snap to the visible rim.
+    const radius=flavors[id].ring?.54:.093;
+    for(let r=.03;r<=radius;r+=.03)for(let n=0;n<12;n++){
+      const x=pt.x+r*Math.cos(n*Math.PI/6),y=pt.y+r*Math.sin(n*Math.PI/6);
+      if(hit(x,y))return {pt:{x,y}};
+    }
+    return null;
+  }
+  function commit(g){
+    clearTimeout(g.timer);gesture=null;
+    if(!g.aim||g.moved)return;
+    start(g.id,g.aim.pt,g.pressure,g.aim.ball);
+    if(!tray)pointers.get(g.id).start=g.time;
+  }
+  function beginGesture(e){
+    if(e.button!==0||pointers.size>=2)return;
+    const handle=e.currentTarget===orbit;
+    if(gesture){
+      if(gesture.moved||!gesture.aim)return;
+      commit(gesture);
+    }
+    if(handle&&pointers.size)return;
     e.preventDefault();
-    toy.setPointerCapture(e.pointerId);start(e.pointerId,pt,e.pressure,ball);
-  });
-  toy.addEventListener('pointermove',e=>{
+    applyView();
+    const aim=handle?null:target(local(e.clientX,e.clientY));
+    if(!aim&&pointers.size)return;
+    sfx.unlock();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const g=gesture={aim,handle,id:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now(),
+      pressure:e.pressure,fromX:azimuth,fromY:elevation};
+    // Stretch a visible filling immediately. Only a crust touch needs to
+    // distinguish the start of a turn from the start of a sustained press.
+    if(aim){
+      if(pointers.size||aim.soft)commit(g);
+      else g.timer=setTimeout(()=>commit(g),165);
+    }
+  }
+  function moveGesture(e){
+    const g=gesture;
+    if(g?.id===e.pointerId){
+      const x=e.clientX-g.x,y=e.clientY-g.y;
+      if(!g.moved&&x*x+y*y<49)return;
+      clearTimeout(g.timer);g.moved=true;
+      const speed=5.5/Math.min(650,bounds.width);
+      rotateTo(g.fromX+x*speed,g.fromY+y*speed);
+      return;
+    }
     const p=pointers.get(e.pointerId);if(!p)return;
     const pos=local(e.clientX,e.clientY);
     if(body&&!p.soft&&Math.hypot(pos.x-p.x0,pos.y-p.y0)>.008){
@@ -526,14 +626,44 @@
     }
     p.x=clamp(pos.x,-1.43,1.43);p.y=clamp(pos.y,-1.15,1.63);
     p.pressure=e.pressure;body?.track(p,performance.now());request();
-  });
-  toy.addEventListener('pointerup',e=>{sfx.unlock();end(e.pointerId);});
-  for(const type of ['pointercancel','lostpointercapture'])
-    toy.addEventListener(type,e=>end(e.pointerId,true));
+  }
+  function quarterTurn(){
+    if(!pointers.size)rotateTo(turned()?0:Math.PI/2,0);
+  }
+  function finishGesture(e){
+    const canceled=e.type!=='pointerup';
+    if(gesture?.id===e.pointerId){
+      const g=gesture;
+      clearTimeout(g.timer);gesture=null;
+      if(canceled)return;
+      if(g.moved)return;
+      if(g.handle){quarterTurn();return;}
+      commit(g);
+    }
+    end(e.pointerId,canceled);
+  }
+  for(const el of [toy,orbit]){
+    el.addEventListener('pointerdown',beginGesture);
+    el.addEventListener('pointermove',moveGesture);
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(type,finishGesture);
+  }
+  orbit.onclick=e=>{if(e.detail===0)quarterTurn();};
   toy.oncontextmenu=e=>e.preventDefault();
   toy.onkeydown=e=>{
+    if(!pointers.size&&e.key.startsWith('Arrow')){
+      e.preventDefault();
+      const dx=Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft');
+      const dy=Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp');
+      rotateTo(azimuth+dx*Math.PI/8,elevation+dy*Math.PI/8);
+    }
     if(e.key===' '||e.key==='Enter'){
-      e.preventDefault();if(!e.repeat)start('kbd',{x:0,y:.16});
+      e.preventDefault();if(e.repeat)return;
+      applyView();
+      if(tray)start('kbd',{x:0,y:.16});
+      else{
+        const aim=target({x:0,y:.16});
+        if(aim)start('kbd',aim.pt);
+      }
     }
   };
   toy.onkeyup=e=>{if(e.key===' '||e.key==='Enter')end('kbd');};
@@ -560,10 +690,10 @@
     if(!p.open){
       const stage=p.charge<.31?1:p.charge<.65?2:3;
       if(stage>p.level)etch(p,stage);
-      if(elapsed>=124&&p.charge>=1)openShell(p,pair?3:5,now,pair);
+      if(elapsed>=124&&p.charge>=1)openShell(p,pair?3:4,now,pair);
     }else if(now>=p.next){
       // Hold to peel in depth first, then accelerate through neighbouring chips.
-      openShell(p,p.rounds<3?(pair?3:5):pair?6:Math.min(9,4+Math.floor(p.rounds/3)),now,pair);
+      openShell(p,p.rounds<3?(pair?3:4):pair?7:Math.min(13,5+Math.floor(p.rounds/2)),now,pair);
     }
   }
   function applyHand(f,p,dt,now) {
@@ -605,6 +735,7 @@
   }
   function update(now) {
     frame=0;
+    applyView();
     const dt=clamp((now-last)/1000,.003,.042);last=now;
     if(tray){
       const moving=tray.update(now,dt,peelBall);
@@ -689,17 +820,23 @@
       const transform=projection(q,pp,scale);
       gelPose=transform;
       if(clay){
+        // If the last visible opening turned away, there is no clipping path.
+        // An empty Canvas fill can be a no-op even with destination-in.
+        slimeCanvas.hidden=!shell.hasOpening;
         const [a,b,c,d,tx,ty]=transform;
         slimeCanvas.style.transform=q||pp||scale!==zoom?
           'matrix('+[a,b,c,d,tx*bounds.width,ty*bounds.width].join(',')+')':'';
-        if(dirty||flowing||moving){
+        if(shell.hasOpening&&(dirty||flowing||moving)){
           const raised=Math.min(1,support*5);
           const grips=hands.map(({grip:[x,y,dx,dy]})=>[x,y,dx*raised,dy*raised]);
           clay.draw(shell.holes,grips,shell.lip);
         }
       }
-      shadow.style.transform='translate('+(tilt[0]*14)+'%,'+(-lift*560)+'%) scaleX('+(scale/zoom+.17*q)+')';
-      renderer.draw({expression,mask:version?shell.canvas:null,version,pose,honking,tilt,stretch:[0,0,pp,angle],
+      const contact=projector.contact, gap=Math.max(0,contact.low-baseY);
+      const width=clamp(contact.span+.2*gap,.54,1.03)/.78*(scale+.17*q);
+      shadow.style.opacity=String(1/(1+gap*2.7));
+      shadow.style.transform='translateX('+((.76*contact.x+.13*tilt[0])*unit)+'px) scale('+width+','+(.85+gap)+')';
+      renderer.draw({expression,view,mask:version?shell.canvas:null,version,pose,honking,tilt,stretch:[0,0,pp,angle],
         one:hands[0].dent,two:hands[1].dent,transform});
       dirty=unsettled;
     }

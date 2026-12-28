@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#79d5ff">
   <title>脆皮捏捏</title>
   <link rel="icon" href="mochi-15.webp">
-  <link rel="stylesheet" href="sky.css?v=10">
+  <link rel="stylesheet" href="sky.css?v=11">
 </head>
 <body>
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -109,13 +109,14 @@
       </div>
     </div>
     <div class="tip">
-      <svg viewBox="0 0 40 40" aria-hidden="true">
-        <g stroke="#562f32" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.6">
-          <path d="M10 26Q5 22 8 19Q10 17 14 20L17 22L13 11Q12 7 15 6Q18 5 20 10L22 16Q24 12 28 15Q32 14 34 18L36 24Q39 32 28 36Q20 39 15 31Z" fill="#fffdf2"/>
-          <path d="M5 14L1.8 14M7 8L4 5M23 5L25 2" stroke-width="3"/>
-        </g>
-      </svg>
-      <span id="instruction" aria-live="polite">按住捏开三层蜡皮</span>
+      <button id="orbit" title="拖动旋转，轻点查看侧面">
+        <svg viewBox="0 0 34 32" aria-hidden="true" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round">
+          <circle fill="#8ce8ff" cx="17" cy="15" r="10"/>
+          <path d="M12 11Q14 8 16 9" stroke="white" fill="none"/>
+          <path d="M6 15C-4 21 9 25 18 24S38 18 28 15M13 20L19 24L14 28" fill="none"/>
+        </svg><span>转动</span>
+      </button>
+      <span id="instruction" aria-live="polite">滑动旋转，按住捏碎</span>
     </div>
   </section>
   <div id="shelf">
@@ -126,24 +127,25 @@
 <canvas id="fx" aria-hidden="true"></canvas>
 <script src="produce.js"></script>
 <script src="snacks.js"></script>
-<script src="goods.js?v=9"></script>
+<script src="goods.js?v=11"></script>
 <script src="sweets.js?v=6"></script>
 <script src="ocean.js?v=6"></script>
 <script src="bundles.js?v=9"></script>
 <script src="planets.js?v=7"></script>
 <script src="street.js?v=9"></script>
 <script src="mochi.js?v=7"></script>
-<script src="render.js?v=9"></script>
-<script src="shell.js?v=9"></script>
+<script src="render.js?v=11"></script>
+<script src="projection.js?v=11"></script>
+<script src="surface.js?v=11"></script>
 <script src="shards.js?v=9"></script>
 <script src="ooze.js?v=10"></script>
-<script src="slime.js?v=10"></script>
+<script src="slime.js?v=11"></script>
 <script src="table.js?v=10"></script>
-<script src="gravity.js?v=10"></script>
-<script src="pearls.js?v=10"></script>
+<script src="gravity.js?v=11"></script>
+<script src="pearls.js?v=11"></script>
 <script src="sounds.js"></script>
 <script src="honk.js"></script>
 <script src="sfx.js?v=10"></script>
-<script src="play.js?v=10"></script>
+<script src="play.js?v=11"></script>
 </body>
 </html>

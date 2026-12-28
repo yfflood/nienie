@@ -5,20 +5,36 @@ window.GelBody=(()=>{
   const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
   const pad=.103;
   const spring=(x,v,rest,k,d,h)=>v+((rest-x)*k-v*d)*h;
+  const smooth=x=>x*x*(3-2*x);
+  // The compression front reaches the top about 65 ms after the foot.
+  function compression(time,level){
+    const u=clamp((time-.065*level)/.095,0,1);
+    return 1-(1-u)**2;
+  }
   return class GelBody{
     constructor(gel,floor,limit,impact,slow){
       this.gel=gel;this.impact=impact;this.slow=slow;
       this.floor=floor;this.limit=limit;
       this.x=this.z=this.vx=this.vy=this.vz=0;
-      this.roll=this.omega=this.squash=this.squashV=0;
+      this.roll=this.omega=this.squash=this.spread=0;
+      this.preload=this.peak=this.launch=0;
       this.sx=this.sy=this.sz=1;
-      this.age=0;this.active=1.5;this.lastHit=-1;this.contact=0;this.bounce=0;
+      this.age=0;this.active=1.5;this.lastHit=-Infinity;
       this.measure();
       this.h=Math.max(0,this.low-pad-floor);
       this.first=true;
-      for(const b of gel.beads){
+      this.initSpace();
+    }
+    initSpace(){
+      for(const b of this.gel.beads){
         b.space={x:b.x,y:b.y,z:0,dx:0,dy:0,dz:0,vx:0,vy:0,vz:0};
       }
+    }
+    reorient(){
+      this.initSpace();
+      this.measure();
+      this.active=Math.max(.3,this.active);
+      this.project(.001,null);
     }
     measure(){
       let l=Infinity,r=-Infinity,lo=Infinity,hi=-Infinity;
@@ -50,7 +66,7 @@ window.GelBody=(()=>{
       a.local={x:near.x,y:near.y};
       if(existing&&p.clay)a.local.clay=p.clay;
       else g.grab(a.local,existing);
-      this.launch=this.contact=0;this.active=1;
+      this.launch=0;this.active=1;
     }
     track(p,now){
       const a=p.handle;
@@ -99,7 +115,7 @@ window.GelBody=(()=>{
       this.active=1.6;
     }
     slam(){
-      this.launch=.235;this.active=1.8;this.contact=0;
+      this.launch=.235;this.active=1.8;
       this.vy=5.1;this.vx=-this.x*2.6;this.vz=-1.1;
       this.omega=this.cx<0?1.15:-1.15;
       this.first=false;
@@ -108,19 +124,28 @@ window.GelBody=(()=>{
       if(speed<.62||this.age-this.lastHit<.145)return;
       this.lastHit=this.age;
       const k=clamp(speed/7,.1,1);
-      this.squashV=Math.min(14,1.9+12.1*k);
+      this.preload=this.spread;
+      this.peak=Math.max(this.preload,k);
       this.omega+=this.vx*.51;
       this.vz+=.62*k;
       // The foot stops first. The upper material keeps falling, displacing
       // mass laterally and towards the camera as the compression travels up.
       for(const b of this.gel.beads){
         const n=b.space,t=(b.y-this.low)/this.span;
-        n.vy-=k*t*2.4;
-        n.vx+=k*(b.x-this.cx)*(1-t)*2.45;
-        n.vz+=k*(1-t)*2.8;
+        n.vy-=k*t*1.75;
+        n.vx+=k*(b.x-this.cx)*(1-t)*1.65;
+        n.vz+=k*(1-t)*1.8;
       }
       this.impact(k,this.cx+this.x);
-      this.active=1.05;
+      this.active=2.25;
+    }
+    deformation(){
+      const time=this.age-this.lastHit;
+      if(time<.16)return this.preload+(this.peak-this.preload)*compression(time,.5);
+      // Stay on the board while the strain releases. The last few percent
+      // of recovery overshoot slightly, without a second flight or slap.
+      const u=clamp((time-.18-.175*this.peak)/(1.3+.48*this.peak),0,1);
+      return this.peak*(1-smooth(u)-(this.slow?0:1.2*u**4*(1-u)));
     }
     integrate(dt,hand){
       const n=Math.ceil(dt/.007),h=dt/n;
@@ -132,13 +157,7 @@ window.GelBody=(()=>{
           this.launch-=h;
           if(this.launch<=0){this.vy=-7.4;this.vz=1.2;this.omega*=-1;}
         }
-        if(this.contact>0){
-          // Compression takes time. Let the base spread on the board before
-          // converting the remaining strain energy into a short bounce.
-          this.contact-=h;
-          this.vy=this.contact>0?0:this.bounce;
-          this.vx*=Math.exp(-h*10);
-        }else if(grab){
+        if(grab){
           const target=clamp(hand.lift+(hand.y-hand.oy)*.95,0,this.maxLift);
           const side=clamp(hand.offset+(hand.x-hand.ox)*.85,-maxX-this.cx,maxX-this.cx);
           this.vy=spring(this.h,this.vy,target,930,49,h);
@@ -156,34 +175,44 @@ window.GelBody=(()=>{
             Math.max(-this.vy,Math.min(10,1.58*hand.down)):-this.vy;
           this.h=0;this.land(speed);
           this.vy=0;
-          if(!grab&&speed>1.65){
-            this.contact=.064;
-            this.bounce=speed*(this.slow?.12:.256);
-          }
           if(grab)hand.down=0;
         }
         this.vz=spring(this.z,this.vz,grab?.115:-.075*this.h,38,8,h);
         this.z=clamp(this.z+this.vz*h,-.25,.24);
         this.omega=spring(this.roll,this.omega,grab?-.048*this.vx:0,77,9,h);
         this.roll=clamp(this.roll+h*this.omega,-.21,.21);
-        this.squashV=spring(this.squash,this.squashV,0,438,this.slow?36:19,h);
-        this.squash=clamp(this.squash+h*this.squashV,-.12,.47);
+        if(this.h>.012&&this.peak){
+          const release=Math.exp(-h*13);
+          this.preload*=release;this.peak*=release;
+        }
       }
+      this.squash=this.deformation();
+      this.spread=Math.max(0,this.squash);
     }
     project(dt,hand){
       const g=this.gel,grip=hand?.mode==='carry';
       const space=this.ceiling-this.floor-pad-this.h;
       const fall=clamp(this.h*2.7,0,1),loading=clamp(this.age*3,0,1);
-      const sy=Math.min(space/this.span,1+loading*(-.28+.18*fall)-.96*this.squash);
-      const sx=Math.min(1+.055*loading-.16*fall+.53*this.squash,
-        (this.limit-pad-Math.abs(this.x+this.cx))/this.halfW);
-      this.sx=Math.max(.55,sx);this.sy=clamp(sy,.35,1.05);
-      this.sz=clamp(1/(this.sx*this.sy),.88,1.93);
+      const time=this.age-this.lastHit;
+      // Leave room for the gel's rounded edge and for a wide, hand-stretched
+      // shape to keep expanding on impact.
+      const edge=Math.min(this.limit-pad-.05,g.xx);
+      const sx0=Math.min(1-.135*loading-.05*fall,(1-.12*loading)*edge/this.halfW);
+      const sy0=Math.min(space/this.span,1+loading*(-.2+.125*fall));
+      const width=Math.max(0,Math.min(1.52,.97*edge/this.halfW)-sx0);
+      const height=Math.max(0,sy0-.17);
+      this.sx=sx0+width*this.squash;
+      this.sy=sy0-height*this.squash;
+      this.sz=clamp(1/(this.sx*this.sy),.88,2.45);
+      // Spread into the free space beside a throw at the edge of the board.
+      const margin=Math.max(0,edge-this.halfW*this.sx);
+      const center=clamp(this.cx+this.x,-margin,margin);
       const steps=Math.ceil(dt/.008),h=dt/steps;
       const c=Math.cos(this.roll),s=Math.sin(this.roll);
       let left=Infinity,right=-Infinity,foot=Infinity;
       for(const b of g.beads){
         const n=b.space,t=(b.y-this.low)/this.span,rx=b.x-this.cx;
+        const strain=time<.16?this.preload+(this.peak-this.preload)*compression(time,t):this.squash;
         const flat=clamp(1-t*2.3,0,1)*loading*(1-fall);
         const drag=grip?(1-t)*.09*fall:0;
         // A set of damped local modes lets different parts of the mass
@@ -194,15 +223,19 @@ window.GelBody=(()=>{
           n.vz=spring(n.dz,n.vz,-.041*this.vz+.088*flat,218,15,h);
           n.dx+=n.vx*h;n.dy+=n.vy*h;n.dz+=n.vz*h;
         }
-        const side=rx*this.sx*(1+.056*flat)+n.dx;
-        const rise=t*this.span*this.sy*(1-.43*flat)+n.dy;
-        const Z=this.z+n.dz+.16*rx*this.omega+.062*this.vy*(t-.5);
-        const X=this.cx+this.x+c*side-s*(rise-this.span*this.sy*.46);
+        // The centre flows farther towards the viewer and away from them
+        // than the rim does, producing a rounded footprint in perspective.
+        const flow=strain*(1-(rx/this.halfW)**2);
+        const depth=.32*(1-2*t)*flow;
+        const side=rx*(sx0+width*strain)*(1+.056*flat+.13*flow)+n.dx;
+        const rise=t*this.span*(sy0-height*strain)*(1-.43*flat)+n.dy;
+        const Z=this.z+n.dz+depth+.16*rx*this.omega+.062*this.vy*(t-.5);
+        const X=center+c*side-s*(rise-this.span*this.sy*.46);
         const Y=Math.max(0,this.h+rise+s*side);
         // Elevated eye, short perspective. Keep contact with the plane even
         // when a throw imparts velocity towards the viewer.
         const inv=6.4/(6.4-Z);
-        n.x=clamp(X*inv,-g.xx,g.xx);
+        n.x=clamp(X*inv,-edge,edge);
         n.y=clamp(this.floor+pad+Y*inv-.18*Z,g.cy-g.yy,g.cy+g.yy);
         n.z=Z;
         left=Math.min(left,n.x);right=Math.max(right,n.x);foot=Math.min(foot,n.y);
@@ -210,7 +243,8 @@ window.GelBody=(()=>{
       this.shadowX=(left+right)*.5+.055*this.h;
       this.shadowWidth=(right-left)*.5+.085;
       this.clearance=Math.max(0,foot-pad-this.floor);
-      g.thickness=clamp(Math.sqrt(this.sz),.96,1.38);
+      // The projected density rises sharply as the sheet flattens.
+      g.thickness=clamp(Math.sqrt(this.sz),.96,1.38)*(1-.49*this.spread);
       g.surfaceDirty=true;
     }
     step(held,dt,now){
@@ -220,7 +254,7 @@ window.GelBody=(()=>{
         return true;
       }
       if(held.length||moving)this.active=Math.max(this.active,.66);
-      if(this.active<=0)return false;
+      if(this.active<=0&&!this.squash)return false;
       this.active-=dt;
       this.measure();
       const hand=held.length===1?held[0].handle:null;

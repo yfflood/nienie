@@ -80,8 +80,14 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
 .pop.e {width:5.8%;left:5%;top:68%;color:#fffde1;animation-delay:-1.6s}
 .pop.f {width:3.6%;left:1%;top:64%;animation-delay:-.3s}
 .tip {display:flex;justify-content:center;align-items:center;gap:.44em;pointer-events:none;font-size:clamp(1.02rem,2.3vh,1.42rem);font-weight:900;letter-spacing:.05em;line-height:1.5;color:#583237;-webkit-text-stroke:.035em;text-shadow:0 2px #ffffffaa;z-index:1}
-.tip svg {width:1.65em;height:1.65em;animation:tap 2.5s infinite ease-in-out}
-@keyframes tap {0%,55%,100%{transform:translate(0,0)}65%,87%{transform:translate(-2px,-4px) scale(.93)}74%{transform:translate(0,0)}}
+.tip {gap:.7em;max-width:98vw;white-space:nowrap}
+#orbit {pointer-events:auto;touch-action:none;display:flex;align-items:center;gap:.2em;
+  background:#fffdf2;border:2.4px solid var(--ink);box-shadow:0 2px var(--ink),0 4px #4385a733,inset 0 -3px #f4dcc3;
+  border-radius:2em;font-size:.86em;height:2.35em;padding:0 .76em .12em .46em;cursor:grab}
+#orbit svg {width:1.62em;height:1.62em}
+#orbit.turned {background:#ffe878;box-shadow:0 2px var(--ink),0 4px #4385a733,inset 0 -3px #ffbd3b}
+#orbit:active {translate:0 2px;cursor:grabbing}
+@media(max-width:550px) {#instruction {font-size:min(1em,4.6vw);letter-spacing:.02em}}
 #shelf {position:absolute;left:0;right:0;bottom:var(--low);display:flex;align-items:center;flex-direction:column-reverse;gap:var(--tab-gap);z-index:3;touch-action:none}
 #shelf button{touch-action:none}
 #choices {display:flex;justify-content:center;gap:clamp(9px,1.48vw,25px)}

@@ -54,6 +54,7 @@ window.Slime=(()=>{
       this.make(inside);
     }
     make(inside=null) {
+      this.cloud=null;
       this.thickness=1;
       this.beads=[];
       const cy=this.cy;
@@ -74,6 +75,78 @@ window.Slime=(()=>{
       this.held=false;
       this.returning=false;
       this.settle=.24;
+    }
+    // Each simulated column owns a bundle of material samples in model space.
+    // Keep those samples across turns. This also keeps an old fold or streak
+    // of syrup on the same side when the player turns it back towards them.
+    bindVolume(proj,m,center=.24){
+      this.pivot=center;
+      this.moulded=false;
+      this.cloud=[];
+      this.view=m;
+      for(const b of this.beads){
+        const x=b.x,y=b.y-center;
+        const i=Math.floor((x/.92+1.25)*102.4);
+        const j=Math.floor((1.6-(b.y-this.cy)/.92-this.cy)*102.4);
+        const k=i+j*256;
+        let lo,hi;
+        if(proj&&Number.isFinite(proj.depth[k])){
+          lo=proj.back[k]*.91;hi=proj.depth[k]*.91;
+        }else{
+          hi=Math.sqrt(Math.max(.009,.79**2-x*x-(b.y-this.cy)**2))*.88;
+          lo=-hi;
+        }
+        b.ax=b.x;b.ay=b.y;b.samples=[];
+        const n=clamp(Math.ceil((hi-lo)/.073),1,30);
+        b.front=hi-(hi-lo)*.5/n;
+        for(let l=0;l<n;l++){
+          const z=lo+(hi-lo)*(l+.5)/n;
+          const pt={x:m[0]*x+m[1]*y+m[2]*z,y:m[3]*x+m[4]*y+m[5]*z,
+            z:m[6]*x+m[7]*y+m[8]*z,ink:b.ink,seed:l===n-1?b.seed:Math.random(),
+            spin:b.spin,press:b.press,width:b.width};
+          b.samples.push(pt);this.cloud.push(pt);
+        }
+      }
+    }
+    turn(m){
+      const a=this.view;
+      // Commit motion since the last turn in the old view's tangent plane.
+      if(this.moulded){
+        for(const b of this.beads){
+          const dx=b.x-b.ax,dy=b.y-b.ay;
+          for(const p of b.samples){
+            p.x+=a[0]*dx+a[1]*dy;p.y+=a[3]*dx+a[4]*dy;p.z+=a[6]*dx+a[7]*dy;
+            p.press=b.press;p.width=b.width;p.spin=b.spin;
+          }
+        }
+      }
+      const columns=new Map();
+      for(const p of this.cloud){
+        const x=m[0]*p.x+m[3]*p.y+m[6]*p.z;
+        const y=m[1]*p.x+m[4]*p.y+m[7]*p.z+this.pivot;
+        const z=m[2]*p.x+m[5]*p.y+m[8]*p.z;
+        const row=Math.round((y-this.cy)/stepY);
+        const i=Math.round(x/gap-(row&1)*.5)+row*64;
+        let b=columns.get(i);
+        if(!b){
+          b={samples:[],x:0,y:0,ink:0,weight:0,front:-Infinity,press:0,width:0};
+          columns.set(i,b);
+        }
+        b.samples.push(p);b.x+=x;b.y+=y;
+        const w=Math.exp(z*3);
+        b.ink+=w*p.ink;b.press+=w*p.press;b.width+=w*p.width;b.weight+=w;
+        if(z>b.front){b.front=z;b.seed=p.seed;b.spin=p.spin;}
+      }
+      this.beads=Array.from(columns.values());
+      for(const b of this.beads){
+        b.x=b.ax=clamp(b.x/b.samples.length,-this.xx,this.xx);
+        b.y=b.ay=clamp(b.y/b.samples.length,this.cy-this.yy,this.cy+this.yy);
+        b.ink/=b.weight;b.press/=b.weight;b.width/=b.weight;
+      }
+      this.view=m;
+      this.moulded=this.returning=this.held=false;
+      this.next=new Int32Array(this.beads.length);
+      this.contacts(true);this.settle=0;this.surfaceDirty=true;
     }
     // Collisions prevent a pinch from flattening everything into one point.
     // New neighbours bond where two pieces of slime are pressed together.
@@ -124,6 +197,7 @@ window.Slime=(()=>{
     }
     hit(x,y) {return this.beads.some(b=>(x-b.x)**2+(y-b.y)**2<.042);}
     grab(p,light=false) {
+      this.moulded=true;
       const {x,y}=p;
       p.clay={x,y,pressure:light?0:.8};
       // Take a new reference only at the start of a gesture, including when
@@ -250,6 +324,8 @@ window.Slime=(()=>{
       z.fill(0);pig.fill(0);h.fill(0);wide.fill(0);
       const depth=this.beads[0]?.space ? (this.depth??=grid()) : null;
       if(depth)depth.fill(0);
+      const relief=this.cloud?(this.relief??=grid()):null;
+      if(relief)relief.fill(0);
       const r=rad*s, inv=1/(r*r), scale=4*gap*stepY/(Math.PI*rad*rad);
       for(const b of this.beads){
         const p=b.space??b;
@@ -263,6 +339,7 @@ window.Slime=(()=>{
             const w=v*v*v*scale;
             z[k]+=w;pig[k]+=b.ink*w;h[k]+=b.press*w;
             if(depth)depth[k]+=p.z*w;
+            if(relief)relief[k]+=b.front*w;
           }
         }
       }
@@ -272,9 +349,21 @@ window.Slime=(()=>{
       soften(z,nx,wide,r0);
       soften(wide,nx,wide,r0+2);
       soften(wide,nx,wide,r0-2);
+      // Reconstruct the facing envelope of the rotated volume for the
+      // highlights. Smooth it over several columns so individual samples
+      // never appear as facets when a fold turns towards the camera.
+      if(relief){
+        const r=Math.round(s*.13);
+        soften(relief,nx,relief,r);
+        soften(z,nx,ny,r);
+      }
       for(let k=0;k<size;k++){
         const d=z[k];
         h[k]=Math.sqrt(Math.max(0,d-.095))*.129+.81*wide[k]+.106*Math.sqrt(Math.max(0,wide[k]))-.149*h[k]/Math.max(1,d);
+        if(relief){
+          const surface=relief[k]/Math.max(.18,ny[k]);
+          h[k]+=.44*(surface-.58*wide[k])*clamp(ny[k],0,1);
+        }
         if(depth)h[k]=h[k]*this.thickness+depth[k]/Math.max(.12,d);
         if(d>.01)pig[k]/=d;
       }
@@ -328,7 +417,7 @@ window.Slime=(()=>{
           const transmit=glow*glow*(.46+.64*body);
           const spec=.29*h1*h1+.72*panel+.84*side+.93*glint*glint;
           const light=clamp(spec+.56*rim+.038*(1-body)+
-            .39*eighth(1-Math.abs(depth-.34))*(.18+.82*Math.max(0,-ay-ax*.64)),0,1);
+            .39*eighth(Math.max(0,1-Math.abs(depth-.34)))*(.18+.82*Math.max(0,-ay-ax*.64)),0,1);
           const glass=1-light,fade=1-inside;
           const sat=1-tint;
           const cool=Math.max(0,ax)*rim*1.6;
