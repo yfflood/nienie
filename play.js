@@ -149,10 +149,14 @@
             ctx.strokeStyle='#88463796';ctx.lineWidth=6;ctx.stroke(shell.rims[i]);
             ctx.strokeStyle='#fff9d9';ctx.lineWidth=2.4;ctx.stroke(shell.rims[i]);
           }
-          ctx.strokeStyle='#502833cc';ctx.lineWidth=3.9;ctx.stroke(shell.fissures);
-          ctx.save();ctx.translate(-1.8,-2);
-          ctx.strokeStyle='#fffbe2ee';ctx.lineWidth=2.2;ctx.stroke(shell.fissures);
-          ctx.restore();
+          ctx.lineCap=ctx.lineJoin='round';
+          shell.bands?.forEach((path,i)=>{
+            const w=.73+i*.49;
+            ctx.strokeStyle='#4d252cb0';ctx.lineWidth=w;ctx.stroke(path);
+            ctx.save();ctx.translate(-.37*w-.28,-.5*w-.19);
+            ctx.strokeStyle='#fffbe2aa';ctx.lineWidth=Math.max(.68,.46*w);ctx.stroke(path);
+            ctx.restore();
+          });
           if(layerCounts[2]){
             ctx.strokeStyle='#fff7dd';ctx.lineWidth=4;ctx.stroke(shell.rims[2]);
             ctx.globalCompositeOperation='destination-out';

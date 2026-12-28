@@ -20,13 +20,19 @@
     return {face,back,edge:mix(face,back,.54)};
   }
 
-  // Simplify the raster contour only after clipping it to visible material.
-  // Corners and the notches where cracks met are retained.
+  // Fit a short tangent to each crossing before simplifying. The fitted edge
+  // can move by less than half a sample, keeping real chips in the outline.
   function simplify(loop){
+    for(let pass=0;pass<2;pass++)loop=loop.map((p,i)=>{
+      const a=loop[(i+loop.length-1)%loop.length],b=loop[(i+1)%loop.length];
+      const dx=a.x+b.x-2*p.x,dy=a.y+b.y-2*p.y;
+      const t=min(.235,.0022/(hypot(dx,dy)||1));
+      return {x:p.x+t*dx,y:p.y+t*dy};
+    });
     const out=[];
     function split(i,j){
       const a=loop[i],b=loop[j%loop.length],dx=b.x-a.x,dy=b.y-a.y;
-      let score=.009**2*(dx*dx+dy*dy),mid=-1;
+      let score=.0064**2*(dx*dx+dy*dy),mid=-1;
       for(let k=i+1;k<j;k++){
         const d=((loop[k].x-a.x)*dy-(loop[k].y-a.y)*dx)**2;
         if(d>score){score=d;mid=k;}
@@ -37,6 +43,23 @@
     const n=loop.length>>1;
     split(0,n);split(n,loop.length);
     return out.length>=3?out:loop;
+  }
+
+  // Offset along both edges of each chip in its own local plane. Limit
+  // the miter at concave nicks and very short edges to avoid long spikes.
+  function bevel(p){
+    const ring=p.ring,n=ring.length;
+    for(let i=0;i<n;i++){
+      const a=ring[i],b=ring[(i+1)%n];
+      a.len=max(1e-6,hypot(a.u-b.u,a.w-b.w));
+      a.nu=(b.w-a.w)/a.len;a.nw=(a.u-b.u)/a.len;
+    }
+    for(let i=0;i<n;i++){
+      const a=ring[(i+n-1)%n],b=ring[i];
+      const width=p.half*(.86+.19*sin(49*b.u+61*b.w)+.08*cos(123*b.w-38*b.u));
+      const t=min(.32*min(a.len,b.len),width/max(.95,1+a.nu*b.nu+a.nw*b.nw));
+      b.iu=b.u-t*(a.nu+b.nu);b.iw=b.w-t*(a.nw+b.nw);
+    }
   }
 
   // Unit axes in world space, Y up. Pitch can settle to either flat face,
@@ -67,7 +90,7 @@
     if(radius<.013)return;
     // Curling wax tears at the thinnest points. Only part of a large
     // patch stays intact after it lifts off the surface.
-    const shrunk=min(1,.135/radius)*rand(.69,.92);
+    const shrunk=min(1,.124/radius)*rand(.68,.9);
     for(const v of p.ring){v.u*=shrunk;v.w*=shrunk;}
     radius*=shrunk;
     const speed=(reduced?.17:1)*rand(.61,1.52),spin=(reduced?.2:1)*rand(7,14);
@@ -75,7 +98,8 @@
     p.dy=sin(dir)*speed*.64+rand(.47,1.47)*(reduced?.12:1);
     p.dz=rand(.08,.73);
     p.rx=sign()*spin;p.ry=sign()*spin*rand(.42,.85);p.rz=sign()*spin*.67;
-    p.radius=radius;p.half=clamp(radius*rand(.047,.093),.002,.008);
+    p.radius=radius;p.half=clamp(radius*rand(.071,.104),.002,.009);
+    bevel(p);
     p.age=p.hits=p.rest=0;p.stay=reduced?.11:rand(.24,.58);
     p.alpha=1;
     list.push(p);
@@ -119,51 +143,72 @@
   }
   function shadow(ctx,p,floor){
     const h=max(0,p.gap||0);
-    ctx.globalAlpha=p.alpha*.28/(1+8*h);
+    const alpha=p.alpha*.24/(1+12*h);
     ctx.fillStyle='#76330e';
-    ctx.beginPath();
-    ctx.ellipse(p.x+.035*h,floor-p.z*SLOPE-.003,p.radius*(.82+.39*h),.012+p.radius*.146,0,0,2*PI);
-    ctx.fill();
+    for(const k of [1.1,.76]){
+      ctx.globalAlpha=alpha*(k>1?.36:.75);
+      ctx.beginPath();
+      ctx.ellipse(p.x+.08*h,floor-p.z*SLOPE-.003,p.radius*(.88+.61*h)*k,(.008+p.radius*.146+.018*h)*k,0,0,2*PI);
+      ctx.fill();
+    }
   }
   function draw(ctx,p){
     const {ux,uy,uz,vx,vy,vz,nx,ny,nz,half,ring,colors}=p;
     const y=p.y-p.z*SLOPE;
-    const facing=nz+SLOPE*ny>=0?1:-1;
-    const dx=nx*half*facing,dy=(ny-nz*SLOPE)*half*facing;
-    const shine=facing*(-.47*nx+.65*ny+.59*nz);
-    const spec=max(0,facing*(-.28*nx+.42*ny+.86*nz))**26;
+    const front=nz+SLOPE*ny,facing=front>=0?1:-1;
+    const xh=nx*half*facing,yh=(ny-nz*SLOPE)*half*facing;
+    const dx=.74*xh,dy=.74*yh,uy2=uy-uz*SLOPE,vy2=vy-vz*SLOPE;
+    const key=facing*(-.47*nx+.65*ny+.59*nz);
+    const reflect=facing*(-.28*nx+.42*ny+.86*nz);
     const face=facing===1?colors.face:colors.back;
-    const light=.88+.27*shine+.34*spec;
+    const light=.81+.23*key+.11*max(0,reflect)**9;
     for(const a of ring){
       a.x=p.x+ux*a.u+vx*a.w;
-      a.y=y+(uy-uz*SLOPE)*a.u+(vy-vz*SLOPE)*a.w;
+      a.y=y+uy2*a.u+vy2*a.w;
+      a.ix=p.x+ux*a.iu+vx*a.iw+xh;
+      a.iy=y+uy2*a.iu+vy2*a.iw+yh;
     }
     ctx.globalAlpha=p.alpha;
-    let highlight=-1,bright=-1;
+    // A solid backing seals hairline gaps between the cut facets.
+    ctx.fillStyle=tone(colors.edge,.63);
+    ctx.beginPath();
+    for(const a of ring)ctx.lineTo(a.x-dx,a.y-dy);
+    ctx.closePath();ctx.fill();
     for(let i=0;i<ring.length;i++){
       const a=ring[i],b=ring[(i+1)%ring.length];
-      const ex=b.w-a.w,ey=a.u-b.u;
-      const X=ux*ex+vx*ey,Y=uy*ex+vy*ey,Z=uz*ex+vz*ey;
-      if(Z+SLOPE*Y<0)continue;
-      const dot=(-.47*X+.65*Y+.59*Z)/(hypot(ex,ey)||1);
-      if(dot>bright){bright=dot;highlight=i;}
-      ctx.fillStyle=tone(colors.edge,.66+.4*dot);
+      const X=ux*a.nu+vx*a.nw,Y=uy*a.nu+vy*a.nw,Z=uz*a.nu+vz*a.nw;
+      a.key=-.47*X+.65*Y+.59*Z;
+      a.reflect=-.28*X+.42*Y+.86*Z;
+      a.front=Z+SLOPE*Y;
+      if(a.front<0)continue;
+      ctx.fillStyle=tone(colors.edge,.66+.33*a.key+.26*max(0,a.reflect)**12);
       ctx.beginPath();ctx.moveTo(a.x-dx,a.y-dy);ctx.lineTo(b.x-dx,b.y-dy);
       ctx.lineTo(b.x+dx,b.y+dy);ctx.lineTo(a.x+dx,a.y+dy);ctx.closePath();ctx.fill();
     }
     const r=p.radius;
+    // As the slightly convex glaze turns, a strip of the light source
+    // sweeps over it. The unglazed inner face has a broader, duller sheen.
     const glaze=ctx.createLinearGradient(p.x-r*.61,y+r*.71,p.x+r*.61,y-r*.71);
-    glaze.addColorStop(0,tone(face,light+.18));
-    glaze.addColorStop(.41,tone(face,light));
-    glaze.addColorStop(1,tone(face,light-.11));
+    const shift=clamp(.39+facing*(.51*ny-.39*nx),.18,.79);
+    const strength=(facing>0?.29:.13)*max(0,reflect)**18;
+    glaze.addColorStop(0,tone(face,light+.17));
+    glaze.addColorStop(shift-.14,tone(face,light+.13-.23*shift));
+    glaze.addColorStop(shift,tone(face,light+.105-.23*shift+strength));
+    glaze.addColorStop(shift+.16,tone(face,light+.055-.23*shift));
+    glaze.addColorStop(.97,tone(face,light-.16));
+    glaze.addColorStop(1,tone(face,light-.06));
     ctx.fillStyle=glaze;ctx.beginPath();
     for(const a of ring)ctx.lineTo(a.x+dx,a.y+dy);
     ctx.closePath();ctx.fill();
-    ctx.strokeStyle='#fff6dd8c';ctx.lineWidth=.0033;ctx.stroke();
-    if(highlight>=0&&bright>.11){
-      const a=ring[highlight],b=ring[(highlight+1)%ring.length];
-      ctx.strokeStyle='#fffbea';ctx.lineWidth=.007;
-      ctx.beginPath();ctx.moveTo(a.x+dx,a.y+dy);ctx.lineTo(b.x+dx,b.y+dy);ctx.stroke();
+    // The narrow bevel has its own outward normal, so only the edges
+    // turned towards the light catch a flash as a flake tumbles.
+    for(let i=0;i<ring.length;i++){
+      const a=ring[i],b=ring[(i+1)%ring.length];
+      if(.81*abs(front)+.586*a.front<=0)continue;
+      const lit=.81*key+.586*a.key,glint=max(0,.81*reflect+.586*a.reflect)**24;
+      ctx.fillStyle=tone(colors.edge,.89+.33*lit+.39*glint);
+      ctx.beginPath();ctx.moveTo(a.x+dx,a.y+dy);ctx.lineTo(b.x+dx,b.y+dy);
+      ctx.lineTo(b.ix,b.iy);ctx.lineTo(a.ix,a.iy);ctx.closePath();ctx.fill();
     }
   }
 

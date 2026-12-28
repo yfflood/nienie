@@ -51,11 +51,12 @@
     return cells.filter(c=>distance(c,middle)<=limit);
   }
   const wave=x=>abs(x-floor(x)-.5)-.25;
-  function nearest(cells,bins,x,y,z){
+  function nearest(cells,bins,x,y,z,samples,idx){
     // Kinks stay on the material as the camera moves.
     x+=.038*wave(9*y+3*z)+.015*wave(19*z-11*y);
     y+=.037*wave(7*z+6*x)+.014*wave(22*x-13*z);
     z+=.038*wave(8*x-4*y)+.013*wave(21*y+5*x);
+    samples[idx]=x;samples[idx+1]=y;samples[idx+2]=z;
     const i=floor(x/BIN),j=floor(y/BIN),k=floor(z/BIN),key=16896+i+32*j+1024*k;
     const set=bins[key]??(bins[key]=candidates(cells,i,j,k));
     let d=Infinity,id=0;
@@ -65,6 +66,23 @@
     }
     return id;
   }
+
+  // Solve the bisector in warped material coordinates. The depth grid is
+  // only for finding neighbours, never the resolution of the fracture.
+  function crossing(shell,p,q,key){
+    const {cells,owners,samples,projection,cuts}=shell;
+    if(!owners[p]||!owners[q]||owners[p]===owners[q]||
+       abs(projection.depth[p]-projection.depth[q])>.069)return;
+    const a=cells[owners[p]-1],b=cells[owners[q]-1];
+    const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z;
+    const mid=.5*(x*(a.x+b.x)+y*(a.y+b.y)+z*(a.z+b.z));
+    const i=3*p,j=3*q;
+    const l=mid-x*samples[i]-y*samples[i+1]-z*samples[i+2];
+    const r=x*samples[j]+y*samples[j+1]+z*samples[j+2]-mid;
+    cuts[key]=max(.006,min(.994,l/max(.0000001,l+r)));
+  }
+  const cx=(key,t)=>3*((key>>1)%N+.5+(key&1?0:t));
+  const cy=(key,t)=>3*((key>>9)+.5+(key&1?t:0));
 
   // Fit the local slope and trace the exact projected outline of each loose
   // fragment. The seed itself may be hidden behind an eye, wing or decoration.
@@ -112,8 +130,8 @@
       let u=start,area=0;
       const loop=[];
       do{
-        const i=u>>1,vertical=u&1;
-        const x=(i%N+(vertical?.5:1))*STEP-1.25,y=1.6-((i>>8)+(vertical?1:.5))*STEP;
+        const t=shell.cuts[u]||.5;
+        const x=cx(u,t)/SCALE-1.25,y=1.6-cy(u,t)/SCALE;
         loop.push({x,y});
         const next=links[u];links[u]=0;u=next;
       }while(u&&u!==start);
@@ -145,77 +163,103 @@
       for(let k=0;k<count;k++){
         const start=edges[k];
         if(!links[start])continue;
-        let v=start,previous=false;
+        let v=start;
+        const cut=shell.cuts;
+        const loop=[];
         do{
           const i=v>>1,vertical=v&1;
-          const x=3*(i%N+(vertical?.5:1)),y=3*((i>>8)+(vertical?1:.5));
-          if(v===start)path.moveTo(x,y);else path.lineTo(x,y);
+          const t=cut[v]||.5,x=cx(v,t),y=cy(v,t);
           const a=owners[i],b=owners[i+(vertical?N:1)];
           const inside=a&&b&&max(depths[a],depths[b])===layer;
-          if(previous&&inside)rim.lineTo(x,y);else rim.moveTo(x,y);
-          previous=inside;
+          loop.push({x,y,inside});
           const next=links[v];links[v]=0;v=next;
         }while(v!==start&&v);
+        const first=loop[0],last=loop[loop.length-1];
+        let x=(last.x+first.x)/2,y=(last.y+first.y)/2;
+        path.moveTo(x,y);rim.moveTo(x,y);
+        for(let j=0;j<loop.length;j++){
+          const p=loop[j],q=loop[(j+1)%loop.length];
+          x=(p.x+q.x)/2;y=(p.y+q.y)/2;
+          path.quadraticCurveTo(p.x,p.y,x,y);
+          if(p.inside)rim.quadraticCurveTo(p.x,p.y,x,y);else rim.moveTo(x,y);
+        }
         path.closePath();
       }
     }
   }
 
-  // A ray is sampled in short strokes on the mesh. Break it at occlusions
-  // so it cannot jump from a beak or handle onto a distant face.
+  // Grow the same tapered tips with pressure. Stop at occlusion boundaries.
   function grow(shell,mark){
     const {projection,owners,depths}=shell;
-    function step(p,angle,length,fine){
-      if(!p)return null;
-      const start=projection.project(p),steps=Math.ceil(length/.019);
-      const dx=Math.cos(angle)*length/steps,dy=Math.sin(angle)*length/steps;
-      for(let i=1;i<=steps;i++){
-        const x=start.x+dx*i,y=start.y+dy*i,q=projection.locate(x,y);
-        if(!q||distance(p,q)>.012)return null;
+    function step(ray,angle,length,width,endWidth){
+      if(!ray.tip)return;
+      const origin=projection.project(ray.tip),count=Math.ceil(length/.015);
+      const dx=Math.cos(angle)*length/count,dy=Math.sin(angle)*length/count;
+      for(let i=1;i<=count;i++){
+        const x=origin.x+dx*i,y=origin.y+dy*i,q=projection.locate(x,y);
+        if(!q||distance(ray.tip,q)>.0046){ray.tip=null;break;}
         const id=owners[pixel(x,y)];
-        if(depths[id]===mark.depth)mark.lines.push({a:p,b:q,id,fine});
-        p=q;
+        if(!id||depths[id]!==mark.depth){ray.tip=null;break;}
+        const w=width+(endWidth-width)*(i-.5)/count;
+        mark.lines.push({a:ray.tip,b:q,id,w,level:mark.level});
+        ray.tip=q;
       }
-      return p;
     }
+    const level=mark.level;
     for(const ray of mark.rays){
-      if(mark.level>1){
-        const angle=ray.angle+(random()<.5?-.79:.79);
-        const joint=step(ray.tip,angle,.03+.024*random(),true);
-        step(joint,angle+random()-.5,.024+.035*random(),true);
-        ray.angle+=(random()-.5)*.65;
+      if(!ray.tip)continue;
+      const n=3+floor(3*random()),width=ray.factor*(level===1?2.85:level===2?1.92:1.24);
+      const len=(level===1?.186:.126)*(.68+.62*random())*ray.factor;
+      let bend=(random()-.5)*.32;
+      for(let i=0;i<n&&ray.tip;i++){
+        const dir=ray.angle+bend,w=width*(1-.70*i/n);
+        step(ray,dir,len/n*(.61+.78*random()),w,w-.70*width/n);
+        if(i===n-2&&ray.tip&&random()<.23+.23*level){
+          const twig={tip:ray.tip};
+          const angle=dir+(random()<.5?-1:1)*(.46+.54*random());
+          step(twig,angle,.022+.028*random(),width*.54,.69);
+          step(twig,angle+.65*(random()-.5),.022+.037*random(),.69,.24);
+        }
+        bend=bend*.29+(random()-.5)*.77;
       }
-      const bend=random()<.5?-.42:.42;
-      for(const a of [.4,-1,.6]){
-        const len=mark.level===1?.03+.055*random():.023+.033*random();
-        ray.tip=step(ray.tip,ray.angle+bend*a,len,mark.level===3);
-      }
+      ray.angle+=bend*.52;
     }
   }
 
-  // The stress wave reaches the same Voronoi seams that will release when
-  // the finger pushes deeper. Branches fork at three-way intersections.
-  function fork(shell,path){
-    const {projection,depths,owners,cells,marks}=shell;
+  // Join subpixel crossings at the true seams between chips. At triple
+  // points all three paths meet at a shared vertex.
+  function fork(shell,paths){
+    const {projection,depths,owners,cells,marks,cuts}=shell;
     const sources=[];
-    for(const m of marks.slice(-8))sources.push({...projection.project(m),radius:.083+.10*m.level});
-    for(const c of cells)if(c.stress>.15)sources.push({...projection.project(c),radius:.28*c.stress});
+    for(const m of marks.slice(-8))if(depths[m.id]===m.depth)
+      sources.push({...projection.project(m),radius:m.level===1?.113:.13*m.level-.065});
+    for(const c of cells)if(c.stress>.18)
+      sources.push({...projection.project(c),radius:.253*c.stress});
     if(!sources.length)return;
-    const {depth}=projection;
-    const seams=shell.seams;
+    const {depth}=projection,keys=new Uint32Array(4);
     for(let k=0;k<shell.seamCount;k++){
-      const p=seams[k],a=owners[p],b=owners[p+1],c=owners[p+N+1],d=owners[p+N];
-      const x=(p%N+1)*STEP-1.25,y=1.6-((p>>8)+1)*STEP,z=depth[p];
-      let active=false;
+      const p=shell.seams[k],x=(p%N+1)*STEP-1.25,y=1.6-((p>>8)+1)*STEP,z=depth[p];
+      let strength=0;
       for(const s of sources){
-        if((x-s.x)**2+(y-s.y)**2+(z-s.z)**2<s.radius*s.radius){active=true;break;}
+        const r=(x-s.x)**2+(y-s.y)**2+(z-s.z)**2;
+        if(r<s.radius*s.radius)strength=max(strength,1-r/(s.radius*s.radius));
       }
-      if(!active)continue;
-      const u=(p%N+1)*3,v=((p>>8)+1)*3;
-      if(a!==b&&depths[a]<3&&depths[a]===depths[b]){path.moveTo(u,v-1.5);path.lineTo(u,v);}
-      if(b!==c&&depths[b]<3&&depths[b]===depths[c]){path.moveTo(u+1.5,v);path.lineTo(u,v);}
-      if(c!==d&&depths[c]<3&&depths[c]===depths[d]){path.moveTo(u,v+1.5);path.lineTo(u,v);}
-      if(d!==a&&depths[d]<3&&depths[d]===depths[a]){path.moveTo(u-1.5,v);path.lineTo(u,v);}
+      if(strength<=0)continue;
+      let n=0;
+      for(const key of [p*2,p*2+3,(p+N)*2,p*2+1])if(cuts[key])keys[n++]=key;
+      if(n<2)continue;
+      let u=0,v=0;
+      for(let i=0;i<n;i++){
+        const key=keys[i],t=cuts[key];
+        u+=cx(key,t);v+=cy(key,t);
+      }
+      u/=n;v/=n;
+      const path=paths[min(3,floor(strength*4))];
+      for(let i=0;i<n;i++){
+        const key=keys[i],a=key>>1,b=a+((key&1)?N:1);
+        if(depths[owners[a]]===LAYERS||depths[owners[a]]!==depths[owners[b]])continue;
+        path.moveTo(cx(key,cuts[key]),cy(key,cuts[key]));path.lineTo(u,v);
+      }
     }
   }
 
@@ -234,6 +278,8 @@
       this.visible=new Uint16Array(this.total+1);
       this.seams=new Uint16Array(N*N);
       this.seamCount=0;
+      this.samples=new Float32Array(N*N*3);
+      this.cuts=new Float32Array(N*N*2);
       this.edges=new Uint32Array(2*N*N);
       this.links=new Uint32Array(2*N*N);
       this.marks=[];
@@ -255,7 +301,7 @@
           if(z===-Infinity)continue;
           const x=(i+.5)*STEP-1.25;
           const id=nearest(cells,bins,x*m[0]+dy*m[1]+z*m[2],
-            x*m[3]+dy*m[4]+z*m[5]+CY,x*m[6]+dy*m[7]+z*m[8]);
+            x*m[3]+dy*m[4]+z*m[5]+CY,x*m[6]+dy*m[7]+z*m[8],this.samples,p*3);
           owners[p]=id;visible[id]++;
           const cell=cells[id-1];
           cell.left=min(cell.left,i);cell.right=max(cell.right,i);
@@ -263,8 +309,11 @@
         }
       }
       this.seamCount=0;
+      this.cuts.fill(0);
       for(let p=N;p<N*(N-1);p++){
         const a=owners[p];
+        if(a!==owners[p+1])crossing(this,p,p+1,p*2);
+        if(a!==owners[p+N])crossing(this,p,p+N,p*2+1);
         if(!a||!owners[p+1]||!owners[p+N]||!owners[p+N+1])continue;
         if(a!==owners[p+1]||a!==owners[p+N]||a!==owners[p+N+1])this.seams[this.seamCount++]=p;
       }
@@ -301,7 +350,9 @@
       let mark=this.marks.find(m=>m.id===id&&m.depth===depth&&distance(p,m)<.015);
       if(!mark){
         const start=random()*Math.PI*2;
-        const rays=Array.from({length:6},(_,i)=>({angle:start+(i+random()*.45)*Math.PI/3,tip:p}));
+        const n=random()<.45?4:5;
+        const rays=Array.from({length:n},(_,i)=>({
+          angle:start+(i+random()*.62)*Math.PI*2/n,tip:p,factor:.76+random()*.47}));
         mark={...p,id,depth,level:0,rays,lines:[]};
         this.marks.push(mark);
       }
@@ -340,7 +391,12 @@
       this.live=this.live.filter(c=>c.depth<LAYERS);
       this.units-=chips.length;
       this.remaining=this.units?max(1,min(99,Math.round(100*this.units/(this.total*LAYERS)))):0;
-      this.marks=this.marks.filter(m=>depths[m.id]===m.depth);
+      // A neighbouring chip keeps the part of a crack that reached it.
+      // Only retire a line once its own layer has actually fallen away.
+      this.marks=this.marks.filter(m=>{
+        m.lines=m.lines.filter(s=>depths[s.id]===m.depth);
+        return depths[m.id]===m.depth||m.lines.length>0;
+      });
       this.paint(true);
       return fragments;
     }
@@ -356,18 +412,20 @@
         if(!this.remaining){this.holes.rect(0,0,SIZE,SIZE);return;}
         contours(this);
       }
-      const rays=new Path2D(),branches=new Path2D(),seams=new Path2D();
-      fork(this,seams);
+      const bands=Array.from({length:8},()=>new Path2D());
+      fork(this,bands);
       for(const m of this.marks)for(const s of m.lines){
         if(depths[s.id]!==m.depth)continue;
         const a=projection.project(s.a),b=projection.project(s.b);
         if(!(abs(a.z-projection.depth[pixel(a.x,a.y)])<.042&&
              abs(b.z-projection.depth[pixel(b.x,b.y)])<.042))continue;
-        const path=s.fine?branches:rays;
+        const width=s.w*(1+.31*(m.level-s.level));
+        const path=bands[min(7,max(0,Math.round(width*1.93)-1))];
         path.moveTo((a.x+1.25)*SCALE,(1.6-a.y)*SCALE);
         path.lineTo((b.x+1.25)*SCALE,(1.6-b.y)*SCALE);
       }
-      this.fissures.addPath(rays);this.fissures.addPath(branches);this.fissures.addPath(seams);
+      this.bands=bands;
+      for(const path of bands)this.fissures.addPath(path);
       for(let i=0;i<LAYERS;i++){
         ctx.fillStyle=['#550000','#aa0000','#ff0000'][i];ctx.fill(this.peels[i]);
       }
@@ -376,9 +434,13 @@
       const stroke=(path,width,color,dx=0,dy=0)=>{
         ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setTransform(1,0,0,1,dx,dy);ctx.stroke(path);
       };
-      stroke(seams,2.1,'#00c100');stroke(seams,1.45,'#0000d0',-1.2,-1.6);
-      stroke(branches,2.3,'#00c500');stroke(branches,1.5,'#0000df',-1.1,-1.6);
-      stroke(rays,3.9,'#00f200');stroke(rays,2.4,'#0000df',-1.8,-2.1);
+      // Recessed core, a contact penumbra, and a narrow illuminated bevel.
+      bands.forEach((path,i)=>{
+        const w=.73+i*.49;
+        stroke(path,w+2.2,'#001800');
+        stroke(path,w,'#00d700');
+        stroke(path,max(.68,w*.44),'#0000ab',-.37*w-.28,-.5*w-.19);
+      });
       for(let i=0;i<LAYERS;i++){
         const rim=this.rims[i];
         if(i===2){
@@ -387,20 +449,20 @@
           const outside=new Path2D(this.holes);outside.rect(0,0,SIZE,SIZE);
           ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clip(outside,'evenodd');
           ctx.globalCompositeOperation='source-over';
-          stroke(rim,13,'#553852',-1.3,-2.4);
-          stroke(rim,9,'#555000',-1,-1.5);
-          stroke(rim,7,'#aa0a52',-.6,-1.2);
-          stroke(rim,4,'#aa8500',-.3,-.7);
+          stroke(rim,14,'#553529',-1.1,-2.1);
+          stroke(rim,11,'#554100',-.8,-1.72);
+          stroke(rim,8,'#aa2a27',-.6,-1.18);
+          stroke(rim,5,'#aa7400',-.3,-.69);
           ctx.restore();
         }
-        stroke(rim,3.1+i*.25,'#00ac00');
+        stroke(rim,2.35+i*.18,'#009600');
         ctx.setTransform(1,0,0,1,0,0);ctx.save();
         ctx.clip(this.peels[i]);
         stroke(rim,11+i*2,'#003300',1.5,2.7);
         stroke(rim,6+i,'#005200',1,1.5);
         ctx.restore();
-        stroke(rim,2.6,'#0000f0',-1.6,-2.2);
-        stroke(rim,1.4,'#000066',1.3,1.5);
+        stroke(rim,2.1,'#0000a8',-1.4,-1.9);
+        stroke(rim,1.15,'#000035',1.2,1.6);
       }
       ctx.restore();
     }

@@ -138,43 +138,101 @@ window.PearlTray=(()=>{
     const inv=[view[0],view[3],view[6],view[1],view[4],view[7],view[2],view[5],view[8]];
     const frame=stamp(x,-y);
     for(let i=0;i<9;i+=3)[frame[i],frame[i+1],frame[i+2]]=turn(inv,frame[i],frame[i+1],frame[i+2]);
-    const rays=[[],[],[]],contour=[];
-    const spin=Math.random()*tau;
-    // Branches propagate along the sphere; a few continue into the next
-    // sector to outline an actual shard instead of a regular starburst.
-    for(let k=0;k<7;k++){
-      let a=spin+(k+.56*Math.random())*tau/7,x=0,y=0;
-      for(const layer of rays){
-        for(let j=0;j<4;j++){
-          const t=a+(Math.random()-.5)*1.06;
-          const length=.066+.085*Math.random();
-          const u=x+Math.cos(t)*length,v=y+Math.sin(t)*length;
-          layer.push([x,y,u,v]);
-          x=u;y=v;
-          if(j===1&&Math.random()>.23){
-            const branch=t+(k%2?1.1:-1.1);
-            layer.push([x,y,x+.16*Math.cos(branch),y+.16*Math.sin(branch)]);
-          }
-        }
-        a+=(Math.random()-.5)*.61;
+    const rays=[],rings=[[],[]],corners=[[],[]];
+    const rnd=(lo,hi)=>lo+(hi-lo)*Math.random(),spin=rnd(0,tau);
+    const point=(a,r,p=[0,0])=>[p[0]+r*Math.cos(a),p[1]+r*Math.sin(a)];
+    // Perturb the fracture in the tangent plane only once. The split lines
+    // and the exposed walls share the very same points through a rotation.
+    function segment(a,b,n){
+      const dx=b[0]-a[0],dy=b[1]-a[1],bow=rnd(-.14,.14);
+      const points=[];
+      for(let j=1;j<n;j++){
+        const t=(j+rnd(-.24,.24))/n;
+        const k=bow*4*t*(1-t)+rnd(-.24,.24)/n;
+        points.push([a[0]+dx*t-dy*k,a[1]+dy*t+dx*k]);
+      }
+      points.push(b);
+      return points;
+    }
+    const count=Math.random()<.6?5:6;
+    for(let i=0;i<count;i++){
+      const angle=spin+(i+rnd(-.19,.19))*tau/count;
+      const inner=point(angle,rnd(.36,.49)),outer=point(angle+rnd(-.21,.21),rnd(.66,.84));
+      corners[0].push(inner);corners[1].push(outer);
+      const end=point(angle+rnd(-.28,.28),rnd(1.04,1.62));
+      const line=[[0,0],...segment([0,0],inner,5),...segment(inner,outer,4),...segment(outer,end,6)];
+      rays.push({line,width:rnd(.015,.023),start:0});
+      for(const j of [3,7,10]){
+        if(Math.random()<.34)continue;
+        const p=line[j],dir=angle+(Math.random()<.5?1:-1)*rnd(.52,1.29);
+        const q=point(dir,rnd(.16,.39),p);
+        rays.push({line:[p,...segment(p,q,4)],width:rnd(.007,.013),start:j/15});
       }
     }
-    for(let k=0;k<23;k++){
-      const a=spin+(k+.43*Math.random())*tau/23;
-      const r=.79+.3*Math.random()+.085*Math.sin(a*3+spin);
-      contour.push([r*Math.cos(a),r*Math.sin(a),.83+.32*Math.random()]);
+    for(let k=0;k<2;k++)for(let i=0;i<count;i++){
+      const p=corners[k][i],q=corners[k][(i+1)%count];
+      const edge=segment(p,q,k?7:5);
+      rings[k].push(...edge);
+      if(Math.random()>.35)rays.push({line:[p,...edge],width:rnd(.006,.012),start:k?.68:.41});
     }
-    return {frame,rays,contour,stage:1,depth:0};
+    return {frame,rays,rings,stage:1,depth:0,growth:.22};
+  }
+  // Build continuous, tapered ribbons in the projected tangent frame. A
+  // small glint follows the side of each cleft facing the studio light.
+  function fissures(ctx,m,surface,pressure){
+    const haze=new Path2D(),shadow=new Path2D(),slit=new Path2D(),glint=new Path2D();
+    const strip=(path,points,lo,hi,bias=0)=>{
+      for(let j=0;j<points.length;j++){
+        const p=points[j],k=lo+bias*Math.min(0,p.light);
+        if(j===0)path.moveTo(p.x+p.nx*k,p.y+p.ny*k);
+        else path.lineTo(p.x+p.nx*k,p.y+p.ny*k);
+      }
+      for(let j=points.length-1;j>=0;j--){
+        const p=points[j],k=hi+bias*Math.max(0,p.light);
+        path.lineTo(p.x+p.nx*k,p.y+p.ny*k);
+      }
+      path.closePath();
+    };
+    for(const {line,width,start} of m.rays){
+      if(m.growth<=start)continue;
+      const count=line.length-1,end=count*clamp((m.growth-start)/(start?Math.min(.25,1-start):1),0,1);
+      const points=[];
+      for(let j=0;j<=Math.ceil(end);j++){
+        const [x,y]=line[j],t=j-end;
+        const p=t>0?surface(x+(line[j-1][0]-x)*t,y+(line[j-1][1]-y)*t):surface(x,y);
+        p.w=width*(1+.38*pressure)*Math.min(1,p.z*6)*Math.sqrt(Math.max(0,1-j/(end+.04)));
+        points.push(p);
+      }
+      for(let j=0;j<points.length;j++){
+        const p=points[j],a=points[j-1]||p,b=points[j+1]||p;
+        const dx=b.x-a.x,dy=b.y-a.y,l=1/Math.max(.0001,Math.hypot(dx,dy));
+        const nx=-dy*l,ny=dx*l;
+        const w=p.w*Math.sqrt(Math.max(0,1-(nx*p.x+ny*p.y)**2));
+        p.nx=w*nx;p.ny=w*ny;p.light=.57*nx+.82*ny;
+      }
+      for(let i=0;i<points.length;){
+        if(points[i].z<=0){i++;continue;}
+        const from=i;
+        while(i<points.length&&points[i].z>0)i++;
+        if(i-from<2)continue;
+        const span=points.slice(from,i);
+        strip(haze,span,-3.1,3.1);
+        strip(shadow,span,-1.48,1.48);
+        strip(glint,span,-1.04,1.04,1.18);
+        strip(slit,span,-.87,.87);
+      }
+    }
+    ctx.fillStyle='#fff9d926';ctx.fill(haze);
+    ctx.fillStyle='#37132c67';ctx.fill(shadow);
+    ctx.fillStyle='#fffaddc3';ctx.fill(glint);
+    ctx.fillStyle='#301129c4';ctx.fill(slit);
   }
   // Project both lips of each torn wax layer in the same spherical
   // frame. Their parallax reveals the side wall when the ball turns.
   function crossSection(ctx,b,m,layer,surface){
-    const r=m.depth===2?(layer===1?.73:.49):.437;
-    const shell=1-(layer-1)*.082;
-    const wall=m.contour.map(([a,c,jitter])=>{
-      const u=a*r*(layer===1?1:jitter),v=c*r*(layer===1?1:jitter);
-      return [surface(u,v,shell),surface(u*.85,v*.85,shell-.074)];
-    });
+    const shell=1-(layer-1)*.072;
+    const wall=m.rings[m.depth-layer].map(([u,v])=>
+      [surface(u,v,shell),surface(u*.925,v*.925,shell-.072)]);
     const floor=new Path2D(),lip=new Path2D();
     for(const [a,d] of wall){lip.lineTo(a.x,a.y);floor.lineTo(d.x,d.y);}
     floor.closePath();lip.closePath();
@@ -190,18 +248,22 @@ window.PearlTray=(()=>{
     for(let j=0;j<wall.length;j++){
       const [a,d]=wall[j],[c,e]=wall[(j+1)%wall.length];
       const dx=c.x-a.x,dy=c.y-a.y,lit=(.53*dy-.73*dx)/(Math.hypot(dx,dy)+.001);
+      if(dx*(e.y-a.y)<dy*(e.x-a.x))continue;
       ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(c.x,c.y);
       ctx.lineTo(e.x,e.y);ctx.lineTo(d.x,d.y);ctx.closePath();
       ctx.fillStyle=layer===1?b.color:b.core;ctx.fill();
       ctx.fillStyle=lit>0?'#fffbec':'#411930';
-      ctx.save();ctx.globalAlpha*=.12+Math.abs(lit)*(lit>0?.84:.54);
+      ctx.save();ctx.globalAlpha*=.08+Math.abs(lit)*(lit>0?.56:.51);
       ctx.fill();ctx.restore();
     }
-    ctx.strokeStyle='#fff5d5dc';ctx.lineWidth=.045;ctx.stroke(lip);
+    ctx.strokeStyle='#fff5d5a1';ctx.lineWidth=.027;ctx.stroke(lip);
     ctx.clip(floor);
-    ctx.strokeStyle='#35112e36';ctx.lineWidth=.108;ctx.stroke(floor);
-    ctx.strokeStyle='#39173186';ctx.lineWidth=.046;ctx.stroke(floor);
+    ctx.strokeStyle='#49183879';ctx.lineWidth=.026;ctx.stroke(floor);
+    ctx.translate(.034,.045);
+    ctx.strokeStyle='#35112e21';ctx.lineWidth=.127;ctx.stroke(floor);
+    ctx.strokeStyle='#39173146';ctx.lineWidth=.070;ctx.stroke(floor);
     ctx.restore();
+    ctx.clip(lip);ctx.clip(floor);
   }
   function wax(ctx,b,view){
     ctx.beginPath();ctx.arc(0,0,.988,0,tau);ctx.clip();
@@ -212,6 +274,28 @@ window.PearlTray=(()=>{
       ctx.save();ctx.globalAlpha*=pressure;
       ctx.drawImage(well(),b.dx-r,b.dy-r,2*r,2*r);ctx.restore();
     }
+    // At phone size a berry can be only 55 CSS pixels across. Supersample
+    // just the fracture and filter the completed bevel in one pass. A
+    // stationary cracked fruit can reuse it while its neighbours are held.
+    if(!b.wax){
+      const tile=document.createElement('canvas');
+      tile.width=tile.height=b.r>.25?352:256;
+      b.wax={tile,ctx:tile.getContext('2d')};
+    }
+    const cache=b.wax;
+    if(!cache.still||cache.view!==view||b.hands.length||b.filling){
+      const u=cache.tile.width/2;
+      cache.ctx.setTransform(u,0,0,u,u,u);
+      cache.ctx.clearRect(-1,-1,2,2);
+      drawFracture(cache.ctx,b,view,pressure);
+      cache.view=view;
+      cache.still=b.compression===0&&!b.hands.length;
+    }
+    ctx.imageSmoothingQuality='medium';
+    ctx.drawImage(cache.tile,-1,-1,2,2);
+  }
+  function drawFracture(ctx,b,view,pressure){
+    ctx.lineJoin=ctx.lineCap='round';
     for(const m of b.marks){
       const f=m.frame;
       const a=turn(view,f[0],f[1],f[2]),t=turn(view,f[3],f[4],f[5]),n=turn(view,f[6],f[7],f[8]);
@@ -221,18 +305,7 @@ window.PearlTray=(()=>{
         return {x:scale*(k*n[0]+s*(x*a[0]-y*t[0])),y:-scale*(k*n[1]+s*(x*a[1]-y*t[1])),
           z:k*n[2]+s*(x*a[2]-y*t[2])};
       };
-      for(let i=0;i<m.stage;i++){
-        const path=new Path2D();
-        for(const seg of m.rays[i]){
-          const c=surface(seg[0],seg[1]),d=surface(seg[2],seg[3]);
-          if(c.z<=0||d.z<=0)continue;
-          path.moveTo(c.x,c.y);path.lineTo(d.x,d.y);
-        }
-        const w=(.035-.0085*i)*(1+pressure*.48);
-        ctx.strokeStyle='#3d1328bd';ctx.lineWidth=w;ctx.stroke(path);
-        ctx.save();ctx.translate(.41*w,.55*w);
-        ctx.strokeStyle='#fffbe6d9';ctx.lineWidth=w*.56;ctx.stroke(path);ctx.restore();
-      }
+      fissures(ctx,m,surface,pressure);
       if(n[2]>.05){
         ctx.save();ctx.globalAlpha*=Math.min(1,(n[2]-.05)*4);
         for(let i=1;i<=m.depth;i++)crossSection(ctx,b,m,i,surface);
@@ -980,6 +1053,7 @@ window.PearlTray=(()=>{
       const pressure=Math.max(0,...b.hands.map(p=>p.pressure-p.beginForce));
       b.charge=Math.max(b.charge,Math.min(1,elapsed/335+pressure*1.55+(b.hands.length>1?.26:0)));
       const stage=b.charge<.34?1:b.charge<.7?2:3;
+      b.mark.growth=Math.max(b.mark.growth,.22+.78*b.charge);
       if(b.mark.stage<stage){
         b.mark.stage=stage;CrispAudio.fissure(stage,b.x);
       }
@@ -999,6 +1073,7 @@ window.PearlTray=(()=>{
         b.filling.bindVolume(null,this.view,0);
         this.sizeGel(b);
       }else if(b.depth===3){
+        b.wax=null;
         b.gel=b.filling;
         for(const p of b.hands)this.grip(p,true);
         this.done++;

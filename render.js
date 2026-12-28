@@ -93,6 +93,14 @@ window.SugarToy = (() => {
       // Clear every mesh part in a through-hole. The live material
       // supplies its own colour, lighting, inclusions and changing silhouette.
       if(chip.r>.83)discard;
+      // Derive a bevel normal from the groove cross-section. The same
+      // lighting as the surrounding curved wax reaches the exposed edge.
+      if(damage>.5&&chip.g+chip.b>.018){
+        vec2 du=vec2(1./768.,0.);
+        vec2 grad=vec2(texture2D(cracks,st+du).g-texture2D(cracks,st-du).g,
+                       texture2D(cracks,st+du.yx).g-texture2D(cracks,st-du.yx).g);
+        N=normalize(N+vec3(grad*.59,0.));
+      }
       if(film>.5){
         // Thin cellophane transmits the spheres underneath. Concentrate its
         // reflections at grazing angles and along folds near the tied neck.
@@ -170,8 +178,8 @@ window.SugarToy = (() => {
       col+=gloss*vec3(.063,.075,.093)*(shine+.4*edge);
       col=mix(col,vec3(.95,.971,1.),(.19+.38*gloss)*rim*ao);
       col+=vec3(.22,.195,.154)*rim*scatter*bounce*ao;
-      col*=1.-chip.g*vec3(.34,.61,.55);
-      col=mix(col,vec3(1.,.97,.91),chip.b*.96);
+      col*=1.-chip.g*vec3(.50,.62,.61);
+      col=mix(col,vec3(1.,.978,.93),chip.b*(.49+.48*wrapped)*(1.-.42*chip.g));
       // Fine sugar grain, anchored to the material.
       vec3 noise=fract(floor(vPoint.xyz*768.)*.1031);
       noise+=dot(noise,noise.yzx+33.33);
