@@ -178,6 +178,14 @@
     sfx.slap(strength,x);
     if(enabled&&strength>.38&&navigator.vibrate)navigator.vibrate(Math.round(5+strength*18));
   }
+  let joinHint=0;
+  function joinLayers(x){
+    if(enabled&&navigator.vibrate)navigator.vibrate(8);
+    sfx.squish(.71,x,true);
+    clearTimeout(joinHint);
+    joinHint=setTimeout(()=>{joinHint=0;showHint();},1400);
+    showHint();
+  }
   function castShadow(){
     const airborne=body?.clearance??0;
     const span=body?.shadowWidth??.78;
@@ -306,6 +314,7 @@
     gelPose=identity;
     toy.setAttribute('aria-label','揉一揉'+flavors[id].name+'的史莱姆');
     body=new GelBody(clay,baseY,sideLimit,impact,reduced);
+    body.onJoin=joinLayers;
     // A stationary finger that broke the last chip hasn't pulled the gel.
     // Keep any existing grips, and only start a new one on actual movement.
     for(const p of pointers.values()){
@@ -327,10 +336,12 @@
   $('#roundup').onclick=()=>{
     if(shell.remaining)return;
     cancelAll();
+    clearTimeout(joinHint);joinHint=0;showHint();
     if(tray)tray.round();
     else {
       clay.make();clay.bindVolume(null,view);resizeClay();syrup?.rebind(clay);
       body=new GelBody(clay,baseY,sideLimit,impact,reduced);
+      body.onJoin=joinLayers;
     }
     sfx.unlock();sfx.squish(.9);
     dirty=true;request();
@@ -347,9 +358,9 @@
   }
   function showHint(){
     const pct=shell.remaining;
-    const text=tray?(!pct?'逐颗拎起，往下甩':
-      (tray.done?'拎起往下甩':'按住一颗捏碎')+' · 已开 '+tray.done+'/'+tray.total):
-      !pct?'提边翻折，拎中间摔':
+    const text=tray?(!pct?'逐颗翻折，提起往下甩':
+      (tray.done?'拖动软馅翻折':'按住一颗捏碎')+' · 已开 '+tray.done+'/'+tray.total):
+      !pct?(joinHint?'粘住啦，继续揉捏':'捏住任意处，拖动翻折'):
       layerCounts[2]?(shell.hasOpening?'拖软馅拉丝，滑空白处旋转':'按住这面，捏开新破口'):
       layerCounts[1]?(liquid?'再捏一层就爆浆':'再捏一层，露出软馅'):
       layerCounts[0]?(liquid?'再捏两层就爆浆':'再捏两层，露出软馅'):
@@ -362,6 +373,7 @@
     $('.decals').classList.toggle('wide',!!item.build||n===2||n===4);
     if(pop){sfx.unlock();sfx.swap();}
     cancelAll();
+    clearTimeout(joinHint);joinHint=0;
     azimuth=elevation=0;turnDue=false;view=orientation();labelView();projector=null;
     body=null;clay=null;slimeCanvas.hidden=true;slimeCanvas.style.transform='';wrapper.classList.remove('kneading');
     wrapper.style.setProperty('--toy-width',n===2?'104vw':n===4?'109vw':'116vw');

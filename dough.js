@@ -79,9 +79,10 @@ window.Dough=(()=>{
     }
     // Short-lived 3D links supply cohesion. Self-contact is evaluated
     // separately so that two flaps can meet and slide instead of intersecting.
-    pairs(link){
+    pairs(link,contact=null){
       const nodes=this.beads,heads=this.heads,next=this.next;
-      const step=this.gap*(link?1.39:.93),r2=step*step;
+      const spacing=this.gap*.93;
+      const step=this.gap*(link?1.39:contact?1.24:.93),r2=step*step;
       if(link)this.links.length=0;
       heads.fill(-1);
       for(let i=0;i<nodes.length;i++){
@@ -94,7 +95,9 @@ window.Dough=(()=>{
             if(d2>=r2)continue;
             const d=sqrt(d2+1e-10);
             if(link){this.links.push(i,j,max(d,this.gap*.88));continue;}
-            const f=.335*(step/d-1);
+            if(contact)contact(i,j,d);
+            if(d>=spacing)continue;
+            const f=.335*(spacing/d-1);
             b.X+=f*dx;b.Y+=f*dy;b.Z+=f*dz;
             a.X-=f*dx;a.Y-=f*dy;a.Z-=f*dz;
           }
@@ -102,16 +105,16 @@ window.Dough=(()=>{
       }
     }
     link(){this.pairs(true);}
-    solve(amount=.23){
+    solve(amount=.23,contact=null){
       const l=this.links,b=this.beads;
       for(let k=0;k<l.length;k+=3){
         const a=b[l[k]],p=b[l[k+1]],dx=p.X-a.X,dy=p.Y-a.Y,dz=p.Z-a.Z;
         const r=dx*dx+dy*dy+dz*dz,rest=l[k+2];
-        if(r<rest*rest*1.03||r>rest*rest*16)continue;
+        if(r<rest*rest*1.03)continue;
         const f=amount*(1-rest/sqrt(r));
         a.X+=dx*f;a.Y+=dy*f;a.Z+=dz*f;p.X-=dx*f;p.Y-=dy*f;p.Z-=dz*f;
       }
-      this.pairs(false);
+      this.pairs(false,contact);
     }
     pick(x,y){
       const r=this.gap*1.4;
@@ -119,7 +122,9 @@ window.Dough=(()=>{
       for(const a of this.beads){
         const d=(x-a.x)**2+(y-a.y)**2;
         if(d>r*r)continue;
-        const score=d-.024*a.z;
+        // Intersect a rounded particle footprint at the touch ray, so a
+        // thin flap over a mound wins over a closer 2D centre below it.
+        const score=-a.z-sqrt(r*r-d)+d/r;
         if(score<best){chosen=a;best=score;}
       }
       return chosen;

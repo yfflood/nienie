@@ -10,6 +10,7 @@ window.GelBody=(()=>{
   return class GelBody{
     constructor(gel,floor,limit,impact,slow){
       this.gel=gel;gel.body=this;this.impact=impact;this.slow=slow;
+      this.knead=new FoldSolver(this);
       this.floor=floor;this.limit=limit;
       this.age=this.h=this.vy=this.vx=this.slide=this.launch=0;
       this.roll=this.omega=this.spread=this.peak=this.squash=0;
@@ -70,21 +71,19 @@ window.GelBody=(()=>{
     }
     // A catch, another throw, or a turn starts from the deformed pose.
     stopShape(){
-      this.initial=false;this.settling=null;this.peak=this.spread=this.squash=0;
+      this.initial=false;this.knead.relaxing=0;this.peak=this.spread=this.squash=0;
       this.first=false;this.measure();this.snapshot();
     }
     hit(x,y){return this.gel.hit(x,y);}
     grab(p,now,existing=false){
       const g=this.gel;
-      this.stopShape();g.link();
+      if(!this.knead.grips.size)this.stopShape();
       const b=g.pick(p.x,p.y)??g.beads.reduce((near,a)=>
         (a.x-p.x)**2+(a.y-p.y)**2<(near.x-p.x)**2+(near.y-p.y)**2?a:near);
-      const offset=(p.x-this.slide-this.cx)/this.halfW;
-      const mode=this.h>.13?'carry':abs(offset)>.47?'edge':'touch';
       p.soft=true;
-      p.handle={mode,x:p.x,y:p.y,ox:p.x,oy:p.y,side:offset>=0?1:-1,
-        ax:b.X,ay:b.Y,az:b.Z,lift:this.h,slide:this.slide,t:now,
-        down:0,vx:0,vy:0,lifted:0,fold:0,light:existing};
+      p.handle={x:p.x,y:p.y,ox:p.x,oy:p.y,lift:this.h,slide:this.slide,t:now,
+        down:0,vx:0,vy:0,lifted:0,light:existing};
+      this.knead.grab(p.handle,b);
       this.launch=0;this.active=.65;
     }
     track(p,now){
@@ -97,109 +96,28 @@ window.GelBody=(()=>{
       a.down=dy>.014?0:max(a.down*exp(-dt*8),clamp(-dy/dt,0,11));
       a.t=now;a.x=p.x;a.y=p.y;
       a.lifted=max(a.lifted,p.y-a.oy);
-      if(a.mode==='touch'&&p.y-a.oy>.065&&p.y-a.oy>.55*abs(p.x-a.ox))a.mode='carry';
       this.active=1.1;
-    }
-    // Bend a flap around an axis through the mass. The stretch across the
-    // hinge distributes rotation continuously, including through its thickness.
-    fold(a,f,lift){
-      const R=this.halfW,H=this.span,s=a.side,q=smooth(f);
-      const thinning=1-.36*q;
-      const h=H*thinning;
-      const arc=PI*f;
-      for(const b of this.gel.beads){
-        const u=s*(b.ox-this.cx),y=(b.oy-this.low)*thinning;
-        const z=b.oz-this.cz;
-        const lane=clamp(1-.25*((b.oz-a.az)/max(.75,2*this.halfD))**2,.72,1);
-        const fold=smooth((u/R+.38+.075*z)/.86);
-        const theta=arc*fold*lane;
-        const pivot=h*(.7+.24*q)+.042;
-        const reach=u*cos(theta)+(pivot-y)*sin(theta);
-        const rise=pivot+(y-pivot)*cos(theta)+u*sin(theta);
-        const shift=R*.29*q;
-        b.tx=this.cx+s*(reach+shift);
-        b.ty=this.ground+max(0,rise)+fold*(.26*lift+.04*q);
-        b.tz=this.cz+z*(1+.16*q)+fold*q*(.13+.095*z);
-      }
-    }
-    sculpt(held){
-      const a=held[0].handle,dx=a.x-a.ox,dy=a.y-a.oy;
-      if(held.length>1)for(const p of held)p.handle.mode='shape';
-      if(a.mode==='edge'){
-        const inward=-a.side*dx/max(.38,this.halfW*1.27);
-        const lift=clamp(dy/.7,0,1);
-        a.fold=clamp(max(0,inward)+lift*.33*(1-clamp(inward,0,1)),0,1);
-        this.fold(a,a.fold,lift);
-        if(a.fold>.035)return;
-      }
-      const carry=a.mode==='carry';
-      for(const b of this.gel.beads){
-        let x=0,y=0,z=0,pressure=0,weight=0;
-        for(const p of held){
-          const h=p.handle,u=h.x-h.ox,v=h.y-h.oy;
-          const rx=b.ox-h.ax,ry=b.oy-h.ay,rz=b.oz-h.az;
-          const w=exp(-3.9*(rx*rx+ry*ry+rz*rz));
-          const push=h.light?0:.13*w*w*max(0,1-hypot(u,v)*2.9);
-          const drag=carry?.18:1;
-          weight+=w;pressure+=push;
-          x+=u*w*drag+push*rx;
-          y+=v*w*drag-push*.53;
-          z+=w*min(.21,hypot(u,v)*.18)-push;
-        }
-        const k=1/max(1,weight);
-        b.tx=b.ox+x*k;b.ty=b.oy+y*k;b.tz=b.oz+z*k;
-        b.press=clamp(pressure*6,0,1);
-      }
-    }
-    constrain(steps){
-      const g=this.gel;
-      for(let j=0;j<steps;j++)g.solve(.18);
-      for(const b of g.beads){
-        b.X=clamp(b.X,-this.edge,this.edge);
-        b.Y=clamp(b.Y,this.ground,this.ceiling-.09);
-        b.Z=clamp(b.Z,-.96,.96);
-      }
-    }
-    followPose(f,steps){
-      for(const b of this.gel.beads){
-        b.X=mix(b.X,b.tx,f);b.Y=mix(b.Y,b.ty,f);b.Z=mix(b.Z,b.tz,f);
-      }
-      this.constrain(steps);
     }
     end(p,held,cancel,now){
       const a=p.handle;
-      if(!a)return;
-      if(!cancel){this.sculpt(held);this.followPose(.64,3);}
-      if(held.length!==1){
-        this.snapshot();
-        for(const other of held)if(other!==p){
-          const b=other.handle;b.ox=b.x;b.oy=b.y;b.mode='shape';
-        }
-        return;
-      }
+      if(!a||!this.knead.grips.has(a))return;
+      if(!cancel){this.track(p,now);this.knead.move(.012);}
+      this.knead.release(a,cancel);
+      if(this.knead.grips.size)return;
       const keep=cancel?0:clamp(1-(now-a.t-38)/112,0,1);
-      if(a.mode==='carry'){
-        this.h=clamp(max(this.h,(a.lift+p.y-a.oy)*.58),0,this.maxLift);
-        this.vy=clamp((a.down>1.4?-max(-a.vy,a.down)*1.65:a.vy*.9)*keep,-10,5.4);
-        this.vx=clamp(a.vx*keep*.39,-3,3);
-        this.omega=clamp(this.vx*.5,-1.65,1.65);
-      }else if(a.mode==='edge'&&a.lifted>.3&&a.fold<.35&&a.down*keep>1.65){
-        this.h=max(this.h,min(this.maxLift,a.lifted*.35));
-        this.vy=-min(9,a.down*keep*1.48);
-      }else if(p.y-a.oy<-.12&&a.down*keep>1.55){
-        this.vy=-min(9,a.down*keep*1.45);
+      // A purposeful lift and fast return can still throw the entire lump.
+      // Ordinary downward folds or diagonal swipes don't launch it.
+      const fling=a.lifted>.53&&a.oy+a.lifted-p.y>.39&&
+        abs(a.x-a.ox)<.38&&a.down*keep>2.18;
+      if(fling){
+        this.h=max(this.h,min(this.maxLift,a.lifted*.38));
+        this.vy=-min(10,a.down*keep*1.42);
+        this.vx=clamp(a.vx*keep*.26,-1.8,1.8);
+        this.omega=this.vx*.38;
+      }else if(this.h>.12){
+        this.vy=clamp(a.vy*keep*.57,-5,3);
       }
-      // Once the flap has passed vertical its own weight completes the fold.
-      // Otherwise the edge stays partially curled instead of snapping flat.
-      if(a.mode==='edge'&&a.fold>.08&&!cancel){
-        this.fold(a,a.fold>.53?.985:a.fold*.62,0);
-      }else{
-        for(const b of this.gel.beads){
-          const recoil=a.mode==='carry'?.81:.29;
-          b.tx=mix(b.X,b.ox,recoil);b.ty=mix(b.Y,b.oy,recoil);b.tz=mix(b.Z,b.oz,recoil);
-        }
-      }
-      this.settling={left:.57};this.active=1.65;
+      this.active=1.65;
     }
     slam(){
       this.stopShape();
@@ -252,6 +170,7 @@ window.GelBody=(()=>{
         b.Y=mix(b.oy,b.ty,f);
         b.Z=mix(b.oz,b.tz,f);
       }
+      if(this.knead.bonds.length)this.knead.stick();
       if(t===1){
         this.peak=this.spread=this.squash=0;
         this.gel.pairs(false);this.measure();this.snapshot();
@@ -266,8 +185,12 @@ window.GelBody=(()=>{
           if(this.launch<=0){this.vy=-7.7;this.omega*=-1;}
         }
         if(grip){
-          const lift=clamp(grip.lift+(grip.y-grip.oy)*.94,0,this.maxLift);
-          const tx=grip.slide+.78*(grip.x-grip.ox);
+          // Once the *material* has been stretched above the old silhouette,
+          // any further pull can gradually unweight the base.
+          const travel=grip.y-grip.oy;
+          const pull=max(0,min(travel-.68,grip.y-this.knead.ceiling-.13));
+          const lift=clamp(grip.lift+pull*.76,0,this.maxLift);
+          const tx=grip.slide+.45*min(lift,1)*(grip.x-grip.ox);
           this.vy+=((lift-this.h)*920-this.vy*49)*h;
           this.vx+=((tx-this.slide)*720-this.vx*45)*h;
         }else{
@@ -278,10 +201,10 @@ window.GelBody=(()=>{
         this.h+=this.vy*h;
         if(this.h>this.maxLift){this.h=this.maxLift;this.vy=min(0,this.vy);}
         if(this.h<=0&&this.vy<0){
-          const speed=grip&&grip.down>1.45&&grip.y<grip.oy?
-            max(-this.vy,1.55*grip.down):-this.vy;
-          this.h=0;this.land(speed);this.vy=0;
-          if(grip)grip.down=0;
+          const speed=-this.vy;
+          this.h=0;
+          if(!this.knead.grips.size)this.land(speed);
+          this.vy=0;
         }
         this.omega+=((-this.roll-(grip?.055*this.vx:0))*96-this.omega*12)*h;
         this.roll=clamp(this.roll+h*this.omega,-.18,.18);
@@ -325,8 +248,7 @@ window.GelBody=(()=>{
       if(held.length)this.active=max(.68,this.active);
       if(this.active<=0&&!this.peak)return false;
       this.active-=dt;
-      const a=held.length===1?held[0].handle:null;
-      const grip=a?.mode==='carry'?a:null;
+      const grip=held.length===1?held[0].handle:null;
       this.integrate(dt,grip);
       if(this.initial){
         const f=smooth(this.age/.81);
@@ -338,11 +260,9 @@ window.GelBody=(()=>{
       }else if(this.peak){
         this.flatten();
       }else if(held.length){
-        this.sculpt(held);this.followPose(1-exp(-dt*44),2);
-      }else if(this.settling){
-        this.followPose(1-exp(-dt*12),2);
-        this.settling.left-=dt;
-        if(this.settling.left<=0){this.settling=null;this.measure();}
+        this.knead.move(dt);
+      }else if(this.knead.relaxing>0){
+        this.knead.settle(dt);
       }
       this.project(dt,grip);
       return true;

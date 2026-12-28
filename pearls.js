@@ -332,6 +332,156 @@ window.PearlTray=(()=>{
   // World y is height, z points out of the bag, towards the viewer. Keep
   // each gel in its own local coordinates while the centre travels in 3D.
   const depthSlope=.247, perspective=z=>1+z*.105;
+  // Only a pearl under a finger needs a deformation lattice. A sample
+  // transfers its motion to the eight surrounding nodes. Building it
+  // again from the settled volume welds folds which now touch each other.
+  class PearlFold {
+    constructor(gel){
+      this.gel=gel;this.nodes=[];this.pins=[];
+      this.ids=new Uint16Array(gel.cloud.length*8);
+      this.weights=new Float32Array(this.ids.length);
+      this.spacing=.165;
+      const m=gel.view,h=this.spacing,grid=new Map(),nodes=this.nodes;
+      let i=0;
+      for(const p of gel.cloud){
+        const x=(m[0]*p.x+m[3]*p.y+m[6]*p.z)/h;
+        const y=(m[1]*p.x+m[4]*p.y+m[7]*p.z)/h;
+        const z=(m[2]*p.x+m[5]*p.y+m[8]*p.z)/h;
+        for(let k=0;k<8;k++){
+          const a=Math.floor(x)+(k&1),b=Math.floor(y)+((k>>1)&1),c=Math.floor(z)+(k>>2);
+          const key=a+b*64+c*4096;
+          let id=grid.get(key);
+          if(id===undefined){
+            id=nodes.length;grid.set(key,id);
+            nodes.push({x:a*h,y:b*h,z:c*h,rx:a*h,ry:b*h,rz:c*h});
+          }
+          this.ids[i]=id;this.weights[i++]=(1-Math.abs(x-a))*(1-Math.abs(y-b))*(1-Math.abs(z-c));
+        }
+      }
+      this.links=[];
+      for(const [key,i] of grid)for(const offset of [1,64,4096]){
+        const j=grid.get(key+offset);
+        if(j!==undefined)this.links.push(i,j);
+      }
+    }
+    pin(hand,light){
+      const sample=hand.sample;
+      if(!sample)return;
+      const [x,y,z]=turn(this.gel.view,sample.x,sample.y,sample.z);
+      const state=hand.fold={x,y,z,ox:hand.x,oy:hand.y,dx:0,dy:0,dz:0,lift:0,press:light?0:1,
+        weights:new Float32Array(this.nodes.length)};
+      // Keep the same patch in the fingers as it travels. Attenuate in
+      // depth too, so grabbing the front doesn't pull the back through.
+      for(let i=0;i<this.nodes.length;i++){
+        const n=this.nodes[i];
+        const d=(x-n.x)**2+(y-n.y)**2+(z-n.z)**2;
+        state.weights[i]=Math.exp(-4.9*Math.max(0,d-.026));
+      }
+      this.pins.push(state);
+    }
+    drag(hand,dt){
+      const a=hand.fold;
+      if(!a)return false;
+      const sx=clamp(a.x+hand.x-a.ox,-1.39,1.39)-a.x;
+      const sy=clamp(a.y+hand.y-a.oy,-1.39,1.39)-a.y;
+      const d=Math.hypot(sx,sy),free=this.gel.ball.free;
+      const lift=hand.haul?0:clamp((d-.055)*.47,0,.32);
+      a.haul=hand.haul;
+      a.touch=false;
+      let top=-Infinity;
+      if(d>.38&&!hand.haul){
+        for(let i=0;i<this.nodes.length;i++){
+          const n=this.nodes[i];
+          if(a.weights[i]>.15)continue;
+          const r=(n.rx-a.x-sx)**2+(n.ry-a.y-sy)**2;
+          if(r<.055)top=Math.max(top,n.rz-.9*r);
+        }
+        a.touch=Number.isFinite(top);
+      }
+      // Lift the picked layer over the surface below the fingertip.
+      // An angled camera sees some vertical motion from this depth change.
+      const dz=clamp(Math.max(a.z+lift,top+.12)-a.z,-.4,.86)-.105*a.press;
+      const gain=1-Math.exp(-dt*39);
+      const moved=Math.abs(sx-a.dx)+Math.abs(sy-a.dy)+Math.abs(dz-a.dz);
+      a.dx=sx;a.dy=sy;
+      a.dz+=(dz-a.dz)*gain;
+      a.lift=lift;
+      if(free)a.dy+=a.dz*free.tilt*free.sz/free.sy;
+      a.drop=a.touch?clamp(top-a.z-.012,-.65,.84):0;
+      const active=a.press>.001||moved>.0003;
+      a.press*=Math.exp(-dt*13);
+      return active;
+    }
+    release(){
+      this.time=0;
+      for(const p of this.pins){
+        const hold=p.haul?.16:p.touch?.975:.81;
+        p.endX=p.dx*hold;p.endY=p.dy*hold;
+        p.endZ=p.touch?p.drop:p.haul?0:p.dz*.26;
+      }
+    }
+    move(hands,dt){
+      if(!hands.length){
+        if(this.time===undefined)return false;
+        this.time+=dt;
+        const u=1-Math.exp(-dt*17);
+        for(const p of this.pins){
+          p.dx+=(p.endX-p.dx)*u;p.dy+=(p.endY-p.dy)*u;p.dz+=(p.endZ-p.dz)*u;
+          p.lift*=1-u;
+        }
+      }else{
+        let dirty=false;
+        for(const h of hands)dirty=this.drag(h,dt)||dirty;
+        if(!dirty)return false;
+      }
+      const v=this.nodes;
+      for(let i=0;i<v.length;i++){
+        const n=v[i];
+        let x=0,y=0,z=0,w=0;
+        for(const a of this.pins){
+          const f=a.weights[i];
+          x+=a.dx*f;y+=a.dy*f;
+          z+=a.dz*f+1.25*a.lift*f*(1-f);
+          w+=f;
+        }
+        const k=1/Math.max(1,w);
+        n.x=n.rx+x*k;n.y=n.ry+y*k;n.z=n.rz+z*k;
+        n.loose=1-.84*Math.min(1,w);
+      }
+      // Constrain long links to prevent the moving lip from tearing off.
+      // Compression is allowed where the lifted patch folds onto the body.
+      const limit=this.spacing*1.55;
+      for(let pass=0;pass<4;pass++)for(let i=0;i<this.links.length;i+=2){
+        const a=v[this.links[i]],b=v[this.links[i+1]];
+        const x=b.x-a.x,y=b.y-a.y,z=b.z-a.z,d=x*x+y*y+z*z;
+        if(d<=limit*limit)continue;
+        const w=.9*(1-limit/Math.sqrt(d))/(a.loose+b.loose);
+        const u=w*a.loose,k=w*b.loose;
+        a.x+=x*u;a.y+=y*u;a.z+=z*u;
+        b.x-=x*k;b.y-=y*k;b.z-=z*k;
+      }
+      const g=this.gel,m=g.view;
+      let i=0;
+      for(const p of g.cloud){
+        let x=0,y=0,z=0;
+        for(let j=0;j<8;j++){
+          const n=v[this.ids[i]],w=this.weights[i++];
+          x+=w*n.x;y+=w*n.y;z+=w*n.z;
+        }
+        // Keep even a repeatedly kneaded tip inside the local drawing
+        // volume when the player turns the toy to a different side.
+        const d=x*x+y*y+z*z;
+        if(d>1.5*1.5){
+          const k=1.5/Math.sqrt(d);x*=k;y*=k;z*=k;
+        }
+        p.x=x*m[0]+y*m[1]+z*m[2];
+        p.y=x*m[3]+y*m[4]+z*m[5];
+        p.z=x*m[6]+y*m[7]+z*m[8];
+      }
+      this.changed=g.surfaceDirty=true;
+      return true;
+    }
+  }
   // A small, reusable front/back depth buffer for the volume samples.
   // Resolve it at half the lighting grid resolution: even the larger
   // hawthorns only occupy about 80 CSS pixels on a phone.
@@ -342,6 +492,36 @@ window.PearlTray=(()=>{
       this.ball=ball;
       this.grid=Math.sqrt(this.field.length)/2;
       this.owner=new Uint16Array(this.grid**2);
+    }
+    make(){
+      this.fold=null;
+      super.make();
+    }
+    bindVolume(proj,m,center){
+      super.bindVolume(proj,m,center);
+      for(let i=0;i<this.cloud.length;i++)this.cloud[i].id=i+1;
+    }
+    turn(m){
+      // The lattice already committed its deformation in model space.
+      this.fold=null;this.moulded=false;
+      super.turn(m);
+    }
+    grab(hand,light){
+      if(!this.held&&this.fold)this.turn(this.view);
+      this.fold??=new PearlFold(this);
+      this.fold.pin(hand,light);
+      this.held=true;
+    }
+    release(){
+      if(this.fold?.changed)this.fold.release();
+      else this.fold=null;
+      this.held=false;
+    }
+    move(hands,dt){
+      if(!this.fold)return false;
+      const changed=this.fold.move(hands,dt);
+      if(this.fold.time>.38)this.turn(this.view);
+      return changed;
     }
     surface(){
       if(!this.cloud)return super.surface();
@@ -366,7 +546,7 @@ window.PearlTray=(()=>{
           // along both table axes, carrying the throw's lateral momentum.
           const foot=clamp(.5-.66*y,0,1),r=x*x+d*d;
           const ridges=x*(x*x-3*d*d)*phase+d*(3*x*x-d*d)*seed;
-          const rim=1+spread*(.28*foot-.085+.18*ridges);
+          const rim=1+spread*(.28*foot-.085+.18*ridges)*clamp(1.85-r,0,1);
           const px=x*rim+dx*(foot-.32),pz=(d*rim+dz*(foot-.32))*sz;
           const py=(y-spread*foot*.37*r)*sy;
           const screen=(py-tilt*pz)/screenY;
@@ -382,7 +562,7 @@ window.PearlTray=(()=>{
               if(dist<=0)continue;
               const cap=dist*.108/r2;
               if(depth+cap>front[k]){
-                front[k]=depth+cap;dye[k]=p.ink;this.owner[k]=i+1;
+                front[k]=depth+cap;dye[k]=p.ink;this.owner[k]=p.id;
               }
               if(depth-cap<back[k])back[k]=depth-cap;
             }
@@ -424,11 +604,19 @@ window.PearlTray=(()=>{
       };
       up(this.height,field);up(this.broad,ink);up(gx,nx);up(gy,ny);
     }
-    point(x,y){
+    point(x,y,near=0){
       const q=this.grid,s=q/(2*this.half);
       const u=Math.round(q*.5+s*x),v=Math.round(q*.5-s*y);
-      if(u<0||u>=q||v<0||v>=q)return;
-      return this.beads[this.owner[v*q+u]-1];
+      let id=u>=0&&u<q&&v>=0&&v<q?this.owner[v*q+u]:0;
+      if(!id&&near){
+        let best=(near*s)**2;
+        for(let k=0;k<this.owner.length;k++){
+          if(!this.owner[k])continue;
+          const d=(k%q-u)**2+(Math.floor(k/q)-v)**2;
+          if(d<best){best=d;id=this.owner[k];}
+        }
+      }
+      return this.cloud[id-1];
     }
     hit(x,y){return this.cloud?!!this.point(x,y):super.hit(x,y);}
   };
@@ -577,16 +765,23 @@ window.PearlTray=(()=>{
       }
       this.awake=3;this.dirty=true;
     }
-    // A short drag only kneads. Pull clear of the socket to pick up the
-    // centre of mass. A two-finger grip always stretches the same filling.
+    // A drag through the opposite side is a fold, even if it travels
+    // farther than one radius. Pull outside the outline to lift a ball.
     guide(b,dt){
       if(b.hands.length!==1)return;
       const p=b.hands[0];
       const dx=p.x-p.sx,dy=p.y-p.sy;
-      if(!p.haul&&Math.abs(dy)<.66*b.r&&Math.hypot(dx,dy)<1.56*b.r)return;
+      if(!p.haul){
+        const r=b.r*(b.free?.scale??1);
+        const d=Math.hypot(dx,dy)/r;
+        const beyond=Math.hypot(p.ox+dx/r,p.oy+dy/r);
+        const quick=(p.y-(p.prevY??p.sy))/dt>2.7;
+        if(beyond<1.19||d<(dy>.6*r&&quick?.9:1.39))return;
+        p.carry=0;
+      }
       if(!b.free)this.loose.push(b);
       const f=detach(b,.18+.045*Math.sin(2.71*b.index));
-      p.haul=true;this.awake=2.4;
+      p.haul=true;p.carry+=dt;this.awake=2.4;
       // Keep the last fast downward motion even when the finger reaches
       // the tabletop before release and the centre is already clamped.
       p.down=Math.max((p.down??0)*Math.exp(-dt*16),clamp(((p.prevY??p.sy)-p.y)/dt,0,10));
@@ -687,10 +882,10 @@ window.PearlTray=(()=>{
       for(const b of this.balls){
         const [x,y]=local(b,pt),d=x*x+y*y;
         const inside=b.gel?d<4&&b.gel.hit(x,y):d<=1;
-        if(!inside&&d>1.16**2)continue;
+        if(!inside&&(d>1.16**2||b.gel?.point&&!b.gel.point(x,y,.16)))continue;
         // Match the painter's order. When the skewer faces the player
         // several sockets project to almost exactly the same screen point.
-        const layer=b.free?(d<.72?2:-1.4)+b.free.z:d>1?-1.8:b.z;
+        const layer=b.gel&&b.hands.length?3:b.free?(d<.72?2:-1.4)+b.free.z:d>1?-1.8:b.z;
         const cost=inside?-layer+.001*d:4+d;
         if(cost<score){nearest=b;score=cost;}
       }
@@ -700,10 +895,11 @@ window.PearlTray=(()=>{
       const b=p.ball;
       p.soft=true;
       const [x,y]=local(b,p);
-      const c=b.gel.point?.(x,y);
-      p.gx=clamp(c?.x??x,-1.5,1.5);p.gy=clamp(c?.y??y,-1.5,1.5);
+      const c=b.gel.point?.(x,y,Infinity);
+      const [u,v]=c?turn(b.gel.view,c.x,c.y,c.z):[x,y];
+      p.gx=clamp(u,-1.5,1.5);p.gy=clamp(v,-1.5,1.5);
       p.ox=x;p.oy=y;p.down=0;
-      p.grip={x:p.gx,y:p.gy};
+      p.grip={x:p.gx,y:p.gy,sample:c};
       b.gel.grab(p.grip,light);
       p.sx=p.x;p.sy=p.y;p.bx=b.x;p.by=b.y;p.haul=false;
       if(b.free){
@@ -754,6 +950,9 @@ window.PearlTray=(()=>{
           else if(p.haul&&p.down>1.7)b.free.vy=Math.min(b.free.vy,-1.22*p.down);
           this.awake=2.4;
         }
+      }else if(b.gel&&b.hands.length===1&&b.gel.fold){
+        b.gel.turn(b.gel.view);
+        this.grip(b.hands[0],true);
       }else if(b.free){
         const hand=b.hands[0];
         hand.sx=hand.x;hand.sy=hand.y;hand.bx=b.x;hand.by=b.y;
@@ -766,8 +965,10 @@ window.PearlTray=(()=>{
       const b=p.ball,r=b.r*(b.free?.scale??1);
       p.prevX=p.x;p.prevY=p.y;
       const [x,y]=local(b,p);
-      p.grip.x=p.gx+(p.haul?clamp(.13*(p.x-p.sx)/r,-.36,.36):x-p.ox);
-      p.grip.y=p.gy+(p.haul?clamp(.13*(p.y-p.sy)/r,-.36,.36):y-p.oy);
+      const blend=p.haul?1-Math.exp(-p.carry*15):0;
+      p.grip.haul=p.haul;
+      p.grip.x=p.gx+(1-blend)*(x-p.ox)+blend*clamp(.13*(p.x-p.sx)/r,-.36,.36);
+      p.grip.y=p.gy+(1-blend)*(y-p.oy)+blend*clamp(.13*(p.y-p.sy)/r,-.36,.36);
       return p.grip;
     }
     peel(b,now,onPeel){
@@ -886,7 +1087,7 @@ window.PearlTray=(()=>{
         // turns over. A skewer runs through the centres of its fruit.
         let behind=this.stick;
         if(behind)packaging(ctx,this);
-        for(const b of this.order)if(!b.free){
+        for(const b of this.order)if(!b.free&&!(b.gel&&b.hands.length)){
           if(!behind&&b.z>this.neck[2]){packaging(ctx,this);behind=true;}
           this.paintBall(b);
         }
@@ -895,6 +1096,9 @@ window.PearlTray=(()=>{
           ctx.strokeStyle='#9be0fe52';ctx.lineWidth=.031;ctx.stroke(this.rim);
         }
         if(!behind)packaging(ctx,this);
+        // A raised lip follows the hand over its neighbours. Keep the
+        // visible top surface and the finger's hit test in agreement.
+        for(const b of this.order)if(!b.free&&b.gel&&b.hands.length)this.paintBall(b);
         ctx.restore();
       }
       if(this.loose.length){
