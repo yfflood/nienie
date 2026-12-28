@@ -200,7 +200,7 @@ window.SugarToy = (() => {
   const stride=11, meshes = [];
   function buildMesh(id,subset=null) {
     if(!subset&&meshes[id])return meshes[id];
-    const parts = subset??shapes(id), verts=[], indices=[];
+    const parts = subset??shapes(id), verts=[], indices=[], sockets=[];
     let filmOffset;
     for(const m of parts) {
       m.rot=[m.rxAngle,m.ryAngle,m.rzAngle].flatMap(v=>[sin(v),cos(v)]);
@@ -243,7 +243,7 @@ window.SugarToy = (() => {
       m.inv=1/(m.lx*m.lx+m.ly*m.ly+m.lz*m.lz);
     }
     for(const m of parts) {
-      const offset=verts.length/stride;
+      const offset=verts.length/stride,first=indices.length;
       if(m.film&&filmOffset===undefined)filmOffset=indices.length;
       const rows=m.detail??(m.body?68:m.ry<.085?10:m.ry<.24?20:26), cols=rows*2;
       const color=rgb(m.color);
@@ -277,6 +277,7 @@ window.SugarToy = (() => {
           indices.push(l,r,l+cols,r,r+cols,l+cols);
         }
       }
+      if(m.socket!=null)sockets[m.socket]={part:m,first,count:indices.length-first};
     }
     if(verts.length/stride>65535) throw new Error('Mesh too large');
     const vertices=new Float32Array(verts);
@@ -291,7 +292,7 @@ window.SugarToy = (() => {
     function inside(x,y) {
       return abs(x)<1.25&&map[Math.floor((y+.90)*64)*size+Math.floor((x+1.25)*64)]===1;
     }
-    const mesh={vertices,indices:new Uint16Array(indices),inside,solid:filmOffset??indices.length};
+    const mesh={vertices,indices:new Uint16Array(indices),inside,sockets,solid:filmOffset??indices.length};
     if(!subset)meshes[id]=mesh;
     return mesh;
   }
@@ -383,7 +384,14 @@ window.SugarToy = (() => {
         gl.disable(gl.BLEND);
       }
     }
-    return {choose,draw};
+    // The instance's GPU indices and its hit mesh lose the same triangles.
+    // The cached source mesh remains intact for the next fresh toy.
+    function takeOut(mesh,slot){
+      const {first,count}=mesh.sockets[slot];
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mainBuffers[1]);
+      gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,first*2,mesh.indices.subarray(first,first+count));
+    }
+    return {choose,draw,takeOut};
   }
   return {create,buildMesh};
 })();

@@ -12,6 +12,8 @@
   // Display order is independent of the IDs used by models and saved artwork.
   const categories=[['果蔬摊',5],['小吃铺',10],['杂货店',15],['球球屋',30],
     ['老街摊',35],['甜品店',20],['海洋馆',25],['萌宠屋',0]];
+  const groupOf=i=>categories.findIndex(([,first])=>
+    flavors[i].detachable==='keys'?first===15:i>=first&&i<first+5);
   const berry=['草莓','#ff3562','#ae1647','#ffadc0'];
   const liquids={
     '大白鹅':['蜂蜜','#ffa514','#ce520e','#fff275'],
@@ -66,7 +68,7 @@
     button.className='flavor';button.style.setProperty('--tint',f.tint);
     if(f.name.length>=4)button.classList.add('long');
     button.setAttribute('aria-label',f.name);
-    button.innerHTML='<img src="mochi-'+i+'.webp?v=11" draggable="false" alt=""><span>'+f.name+'</span>';
+    button.innerHTML='<img src="mochi-'+i+'.webp?v=15" draggable="false" alt=""><span>'+f.name+'</span>';
     if(filling(f)){
       const [name,color,dark]=filling(f);
       button.title=f.name+' · '+name+'流心';
@@ -128,7 +130,9 @@
         if(!image.complete)image.addEventListener('load',()=>{dirty=true;request();},{once:true});
         return SugarToy.buildMesh(i).inside;
       },
-      draw({transform:[a,b,c,d,tx,ty]}){
+      draw({transform=identity,projection,expression}){
+        if(projection){projection.fallback(ctx,id,expression);return;}
+        const [a,b,c,d,tx,ty]=transform;
         const n=canvas.width;
         ctx.clearRect(0,0,n,n);
         if(lastView!==view){
@@ -211,6 +215,18 @@
   let pose, version=0, unit=1, originX, originY, zoom=1, lift=0;
   const pointers=new Map();
   const orbit=$('#orbit');
+  const arrange=$('#arrange');
+  function spreadPieces(enable){
+    if(!tray?.mount||Boolean(tray.mount.overhead)===enable)return;
+    cancelAll();
+    tray.spread(enable);
+    wrapper.classList.toggle('overhead',enable);
+    orbit.hidden=enable;
+    if(enable)PastryBoard.overhead(board,toy.width);
+    else PastryBoard.paint(board,toy.width,zoom,lift,baseY,sideLimit);
+    sfx.unlock();sfx.swap();showHint();dirty=true;request();
+  }
+  arrange.onclick=()=>spreadPieces(!tray.mount.overhead);
   let projector,view,azimuth=0,elevation=0,turnDue=false,gesture=null;
   function turned(){return Math.abs(azimuth)+Math.abs(elevation)>.001;}
   function orientation(){
@@ -291,7 +307,8 @@
     baseY=Math.max(-.84,(originY-stage.getBoundingClientRect().bottom)/unit+.293,.24-lift-1.34/zoom+.31);
     sideLimit=Math.min(innerWidth/2,bounds.width/2)/unit-.045;
     boardDepth=.19;
-    PastryBoard.paint(board,toy.width,zoom,lift,baseY,sideLimit);
+    if(tray?.mount?.overhead)PastryBoard.overhead(board,toy.width);
+    else PastryBoard.paint(board,toy.width,zoom,lift,baseY,sideLimit);
     tray?.setTable(baseY,sideLimit,impact);
     tray?.resize(toy.width);
     resizeClay();
@@ -333,12 +350,14 @@
   $('.again').onclick=()=>choose(id,true);
   $('#slam').onclick=()=>{
     if(shell.remaining)return;
+    spreadPieces(false);
     cancelAll();sfx.unlock();
     (tray??body).slam();
     dirty=true;request();
   };
   $('#roundup').onclick=()=>{
     if(shell.remaining)return;
+    spreadPieces(false);
     cancelAll();
     clearTimeout(joinHint);joinHint=0;showHint();
     if(tray)tray.round();
@@ -351,6 +370,21 @@
     dirty=true;request();
   };
   const layerCounts=[0,0,0];
+  function taken(mount,b){
+    toy.dataset.removed=mount.removed.join(',');
+    sfx.pluck(mount.keys,b.x);
+    if(enabled&&navigator.vibrate)navigator.vibrate(mount.keys?11:7);
+    showHint();
+  }
+  function pullHint(){
+    const {removed,keys}=tray.mount,n=removed.length;
+    if(tray.mount.overhead)return tray.done<n?'长按捏碎 · 已捏 '+tray.done+'/'+n:'拖动软馅翻折';
+    if(!n)return keys?'轻点抠下数字，长按捏碎':'轻点剥玉米，长按捏碎';
+    if(!tray.remaining)return '逐个揉捏，提起往下甩';
+    if(n===tray.total)return '已捏 '+tray.done+'/'+n;
+    const count=(keys?'已抠 ':'已剥 ')+n+'/'+tray.total;
+    return count+' · '+(!keys&&n>=12?'转动剥背面':'长按捏碎');
+  }
   let hint='';
   function showProgress(){
     const pct=shell.remaining;
@@ -362,7 +396,10 @@
   }
   function showHint(){
     const pct=shell.remaining;
-    const text=tray?(!pct?'逐颗翻折，提起往下甩':
+    arrange.hidden=!tray?.mount?.removed.length;
+    arrange.parentElement.classList.toggle('parts',!arrange.hidden);
+    if(!arrange.hidden)arrange.textContent=tray.mount.overhead?(tray.mount.keys?'回计算器':'回玉米'):'摊开捏';
+    const text=tray?.mount?pullHint():tray?(!pct?'逐颗翻折，提起往下甩':
       (tray.done?'拖动软馅翻折':'按住一颗捏碎')+' · 已开 '+tray.done+'/'+tray.total):
       !pct?(joinHint?'粘住啦，继续揉捏':'捏住任意处，拖动翻折'):
       layerCounts[2]?(shell.hasOpening?'拖软馅拉丝，滑空白处旋转':'按住这面，捏开新破口'):
@@ -386,11 +423,14 @@
     layerCounts.fill(0);
     particles=[];chips=new WaxChips(reduced);pen.clearRect(0,0,innerWidth,innerHeight);
     id=n;
-    tray=null;delete toy.dataset.pieces;
-    if(item.pearls){
-      tray=new PearlTray(item,slimeCanvas,null,reduced);
+    tray=null;delete toy.dataset.pieces;delete toy.dataset.removed;
+    wrapper.classList.remove('overhead');orbit.hidden=false;
+    if(item.pearls||item.detachable){
+      const mount=item.detachable?new PickApart(id,renderer,taken):null;
+      if(mount)toy.dataset.removed='';
+      tray=new PearlTray(item,slimeCanvas,null,reduced,mount);
       shell=tray;hit=null;
-      wrapper.classList.add('kneading');slimeCanvas.hidden=false;
+      wrapper.classList.toggle('kneading',!mount);slimeCanvas.hidden=false;
       shadow.style.transform='';
     }else{
       renderer.choose(id);
@@ -399,7 +439,8 @@
       shell=new WaxVolume(projector);
     }
     $('#roundup').textContent=tray?'分别揉圆':'揉成团';
-    $('.again').textContent=tray?(tray.total===4?'再捏一串':'再捏一袋'):'再捏一个';
+    $('.again').textContent=tray?.mount?(tray.mount.keys?'再来一台':'再来一根'):
+      tray?(tray.total===4?'再捏一串':'再捏一袋'):'再捏一个';
     lastHonk=-Infinity;
     version=0;expression='smile';dirty=true;
     squash=spring(340,20);pinch=spring();hands=[hand(),hand()];
@@ -408,14 +449,16 @@
     finishAt=0;popAt=pop?performance.now():0;
     zoom=item.zoom??[1,1.045,.989,1.04,.985][id]??1;
     lift=item.lift??[0,.053,.045,.047,.069][id]??0;
-    group=categories.findIndex(([,first])=>id>=first&&id<first+5);
+    group=groupOf(id);
+    controls.classList.toggle('six',categories[group][1]===15);
     picks[group]=id;
     tiles.forEach((b,i)=>{
-      b.hidden=Math.floor(i/5)!==Math.floor(id/5);
+      b.hidden=groupOf(i)!==group;
       b.setAttribute('aria-pressed',i===id);
     });
     tabs.forEach((b,i)=>b.setAttribute('aria-pressed',i===group));
-    toy.setAttribute('aria-label',(tray?'逐颗捏开':'捏一捏')+flavors[id].name);
+    toy.setAttribute('aria-label',tray?.mount?(tray.mount.keys?'抠下并捏碎计算器数字键':'逐粒剥玉米，长按捏碎'):
+      (tray?'逐颗捏开':'捏一捏')+flavors[id].name);
     showProgress();measure();blink();
   }
 
@@ -531,7 +574,7 @@
     sfx.unlock();
     const now=performance.now();
     if(tray){
-      ball??=tray.balls.find(b=>!b.gel)??tray.balls[0];
+      ball??=tray.mount?.first(tray.balls)??tray.balls.find(b=>!b.gel)??tray.balls[0];
       const p={...(key==='kbd'?{x:ball.x,y:ball.y}:pt),ball,pressure,beginForce:pressure};
       pointers.set(key,p);
       tray.start(p,now);request();return;
@@ -618,6 +661,7 @@
     e.preventDefault();
     applyView();
     const aim=handle?null:target(local(e.clientX,e.clientY));
+    if(!aim&&tray?.mount?.overhead)return;
     if(!aim&&pointers.size)return;
     sfx.unlock();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -626,7 +670,7 @@
     // Stretch a visible filling immediately. Only a crust touch needs to
     // distinguish the start of a turn from the start of a sustained press.
     if(aim){
-      if(pointers.size||aim.soft)commit(g);
+      if(pointers.size||aim.soft||tray?.mount)commit(g);
       else g.timer=setTimeout(()=>commit(g),165);
     }
   }
@@ -671,7 +715,7 @@
   orbit.onclick=e=>{if(e.detail===0)quarterTurn();};
   toy.oncontextmenu=e=>e.preventDefault();
   toy.onkeydown=e=>{
-    if(!pointers.size&&e.key.startsWith('Arrow')){
+    if(!pointers.size&&e.key.startsWith('Arrow')&&!tray?.mount?.overhead){
       e.preventDefault();
       const dx=Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft');
       const dy=Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp');
@@ -698,7 +742,9 @@
   });
   toy.addEventListener('webglcontextlost',e=>e.preventDefault());
   toy.addEventListener('webglcontextrestored',()=>{
-    renderer=SugarToy.create(toy);if(!tray)renderer.choose(id);measure();
+    renderer=SugarToy.create(toy);
+    if(tray?.mount)tray.mount.attach(renderer);else if(!tray)renderer.choose(id);
+    measure();
   });
 
   // A mouse and most phones report the same pressure on every event. Holding

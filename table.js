@@ -124,5 +124,32 @@ window.PastryBoard=(()=>{
     c.drawImage(mat.top,-1,-1,2,2);
     c.restore();
   }
-  return {paint};
+  // A top-down maple tray gives every detached piece a clear touch target.
+  let topWood;
+  function overhead(canvas,size){
+    views.delete(canvas);
+    if(canvas.width!==size||canvas.height!==size)canvas.width=canvas.height=size;
+    const c=canvas.getContext('2d'),u=size/2.68;
+    c.clearRect(0,0,size,size);
+    c.save();c.translate(size/2,size/2);c.scale(u,u);
+    const rect=(w,h,y,fill)=>{
+      c.beginPath();c.roundRect(-w,-h+y,w*2,h*2,.172);
+      c.fillStyle=fill;c.fill();
+    };
+    rect(1.087,1.024,.069,'#73392761');
+    rect(1.088,1.024,.041,'#bd6d32');
+    rect(1.093,1.024,.022,'#fcbd69');
+    rect(1.093,1.024,0,'#ffedbd');
+    rect(1.075,1.004,0,'#ffc271');
+    rect(1.047,.977,.006,'#fff4d3');
+    rect(1.038,.963,0,'#b47235');c.clip();
+    topWood??=maple();
+    c.drawImage(topWood,-1.04,-.965,2.08,1.93);
+    const shade=c.createLinearGradient(0,-.967,0,.967);
+    for(const [pos,color] of [[0,'#a6501ac4'],[.03,'#d2834c4b'],[.09,'#fff0bf31'],[.82,'#fff0bf11'],[1,'#bd6f3045']])
+      shade.addColorStop(pos,color);
+    c.fillStyle=shade;c.fillRect(-1.05,-.98,2.1,1.96);
+    c.restore();
+  }
+  return {paint,overhead};
 })();

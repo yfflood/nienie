@@ -259,5 +259,18 @@
       bubble(s,.088,.18,584*tuning);
     });
   }
-  window.CrispAudio={select,unlock,setEnabled,crack,squish,popJuice,slap,finish,swap,honk,fissure};
+  function pluck(key,x){
+    play('pluck',.038,.137,x*.74,s=>{
+      if(key){
+        touch(s,0,.34,618);
+        sample(s,.004,'food',.19,1.48);
+        touch(s,.029,.19,339);
+      }else{
+        sample(s,0,'soft',.27,1.59);
+        bubble(s,.009,.44,rand(278,372));
+        touch(s,.004,.17,420);
+      }
+    });
+  }
+  window.CrispAudio={select,unlock,setEnabled,crack,squish,popJuice,slap,finish,swap,honk,fissure,pluck};
 })();

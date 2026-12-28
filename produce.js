@@ -108,33 +108,54 @@ window.Produce = (() => {
   };
 
   const corn={
-    name:'玉米',shell:'#ffcc2c',core:'#fff4c4',chip:'#f8a517',tint:'#fff1af',sound:'fruit',zoom:1.03,lift:0,
+    name:'玉米',shell:'#ffcc2c',core:'#fff4c4',chip:'#f8a517',tint:'#fff1af',sound:'fruit',
+    detachable:'corn',zoom:1,lift:0,
     build(piece) {
-      const p=tilted(piece,.519,.055,.214);
-      p(0,.059,-.016,.478,.985,.466,'#ffcc2c',{taper:.061,power:.626,detail:35});
-      const palette=['#ffdf42','#ffc223','#ffce1d','#ffda31','#ffb921'];
-      for(let row=0;row<8;row++){
-        const y=.946-.203*row;
-        const radius=[.262,.367,.421,.432,.439,.438,.414,.357][row];
-        for(let slot=-3;slot<=3;slot++){
-          const a=slot*.464+.026*sin(row*1.46);
-          const color=palette[(row*row+row+slot*3+19)%palette.length];
-          p(radius*sin(a),y,radius*cos(a),radius*.268+.014,.117,.139,color,{
-            power:.56,ryAngle:a,rxAngle:row===0?-.35:-.065,taper:row===0?.159:.04,detail:10,core:true});
+      const frame=tilted(piece,.82,-.038,.424);
+      const size=1.11;
+      const p=(x,y,z,w,h,d,...material)=>frame(size*x,size*y,size*z,size*w,size*h,size*d,...material);
+      // The pale cob and its dimpled seats stay in place as each of the
+      // eight files is picked. All rows wrap around the entire cob.
+      p(0,.084,0,.325,.819,.325,'#ffeab6',{taper:.045,power:.46,radialPower:1,detail:32});
+      const gold=['#ffdb34','#ffbc14','#ffcb0e','#ffdf48','#ffce1b','#ffb518','#ffdc22'];
+      const groove=(x,y)=>-.022*Math.exp(-11*(x+.07)**2-7*(y-.38)**2);
+      for(let row=0;row<6;row++){
+        const y=.755-row*.248;
+        const radius=[.265,.35,.384,.396,.394,.372][row];
+        const seat=[.263,.311,.319,.325,.330,.311][row];
+        const slope=[-.52,-.128,-.045,0,.036,.091][row];
+        for(let slot=0;slot<8;slot++){
+          const socket=8*row+slot;
+          const a=(slot+.5)*PI/4+.025*sin(row*1.82)+.012*cos(4.8*socket);
+          const u=sin(a),v=cos(a),h=y+.005*sin(2.13*socket);
+          const angles={ryAngle:a,rxAngle:slope};
+          p(u*seat,h,v*seat,.021,.016,.018,'#fff2c5',
+            {...angles,detail:10,ring:seat*.228});
+          p(u*seat,h,v*seat,.062,.055,.007,'#eabc75',
+            {...angles,detail:7,power:.82});
+          const color=gold[(row*row+slot*3+(row%4)*slot)%gold.length];
+          const tip=row===0;
+          const thickness=(tip?.158:.141)+.005*sin(socket*3.3);
+          p(u*radius,h,v*radius,radius*.421+.003,tip?.152:.131,thickness,color,{
+            ...angles,socket,power:tip?.68:.54,radialPower:.66,taper:tip?.26:.028,
+            detail:14,core:true,relief:groove});
         }
       }
-      // Overlapping husks wrap the base of the cob.
-      p(0,-.925,-.035,.155,.157,.161,'#97be28',{power:.689});
+      // Flared husks frame the last row without covering its centres.
+      p(0,-.829,0,.143,.179,.143,'#91bb26',{power:.68,detail:15});
+      p(0,-.998,0,.112,.02,.112,'#ccdf6c',{power:.79,detail:10});
       for (const k of [-1,1]) {
-        p(k*.518,-.246,-.053,.157,.768,.199,'#49a934',
-          {rzAngle:-k*.532,taper:.508,detail:20});
-        p(k*.315,-.481,.328,.266,.742,.147,k<0?'#76ca23':'#9bd52a',
-          {rzAngle:-k*.674,taper:.451,detail:25});
-        p(k*.294,-.534,.474,.022,.426,.021,k<0?'#abd933':'#c9eb56',
-          {rzAngle:-k*.674,taper:.614,detail:12});
+        p(k*.443,-.525,0,.121,.635,.161,'#3aa539',
+          {rzAngle:-k*.825,taper:.54,detail:21});
+        for(const side of [-1,1]){
+          p(k*.317,-.726,side*.283,.195,.494,.136,k*side<0?'#71c720':'#9dd62b',
+            {rzAngle:-k*1.041,taper:.53,detail:22});
+          p(k*.324,-.72,side*.411,.017,.288,.013,k*side<0?'#a7da38':'#cdec58',
+            {rzAngle:-k*1.041,taper:.49,detail:10});
+        }
+        p(k*.057,-.759,k*.335,.169,.25,.087,'#56b832',
+          {rzAngle:-k*.364,taper:.55,detail:18});
       }
-      p(-.085,-.652,.398,.218,.417,.124,'#64be28',
-        {rzAngle:.24,taper:.549,detail:23});
     },
     paint(){}
   };

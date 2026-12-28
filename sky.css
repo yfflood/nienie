@@ -87,10 +87,20 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
 #orbit svg {width:1.62em;height:1.62em}
 #orbit.turned {background:#ffe878;box-shadow:0 2px var(--ink),0 4px #4385a733,inset 0 -3px #ffbd3b}
 #orbit:active {translate:0 2px;cursor:grabbing}
+#arrange {pointer-events:auto;touch-action:none;font-size:.88em;letter-spacing:.02em;background:linear-gradient(#fff396,#ffd754);border:2.4px solid var(--ink);border-radius:2em;height:2.35em;padding:0 .75em .12em;box-shadow:0 2px var(--ink),0 4px #4385a733,inset 0 -3px #ffb43b}
+#arrange:active {translate:0 2px}
+.tip.parts {font-size:min(4.45vw,1.18rem);gap:.5em}
+.frame.overhead #toy,.frame.overhead .shadow {opacity:0!important}
+.frame.overhead #toy {border-radius:0}
 @media(max-width:550px) {#instruction {font-size:min(1em,4.6vw);letter-spacing:.02em}}
 #shelf {position:absolute;left:0;right:0;bottom:var(--low);display:flex;align-items:center;flex-direction:column-reverse;gap:var(--tab-gap);z-index:3;touch-action:none}
 #shelf button{touch-action:none}
 #choices {display:flex;justify-content:center;gap:clamp(9px,1.48vw,25px)}
+#choices.six {--pick:min(14.3vw,10.7vh,99px);gap:min(1.55vw,15px)}
+#choices.six .flavor span {font-size:min(calc(var(--pick)*.227),1.08rem)}
+@media (orientation:landscape) and (max-height:550px){
+  #choices.six {--pick:min(14vh,10vw);gap:1.1vw}
+}
 #groups {display:flex;align-items:center;width:min(93vw,max(510px,calc(var(--pick) * 5.85)));height:var(--tab-h);border-radius:40px;border:2.5px solid var(--ink);background:#fffdf1;box-shadow:0 2px 0 var(--ink),0 5px #4385a733}
 #groups button {flex:1;min-width:0;white-space:nowrap;height:100%;border-radius:36px;font-size:min(3.68vw,clamp(.875rem,1.85vh,1.07rem));font-weight:850;letter-spacing:.025em;-webkit-text-stroke:.03em;position:relative}
 #groups button[aria-pressed=true] {background:linear-gradient(#ffef79,#ffcf47);box-shadow:inset 0 -3px 0 #ffaf23,0 0 0 2.5px var(--ink)}
@@ -179,6 +189,10 @@ button:focus-visible,#toy:focus-visible {outline:4px solid #2581b5;outline-offse
   .flavor img {width:114%;left:-7%;top:-9%}
   .flavor {height:var(--pick)}
   .tip {font-size:.9rem}
+  .tip.parts {font-size:min(2.58vw,.925rem);margin-left:min(20vw,120px)}
+  @media(max-width:650px){
+    .tip {font-size:min(2.54vw,.9rem);margin-left:18vw}
+  }
   .sky .cloud {width:20vw}
 }
 .wide .a {top:14%;left:10%}

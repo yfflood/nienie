@@ -121,15 +121,15 @@ window.ToyProjection = (() => {
 
     // Canvas-only devices use the same mesh, normal field, face decals and
     // baked occlusion. Only the nearest triangle at each texel needs shading.
-    fallback(ctx,id){
+    fallback(ctx,id,expression='smile'){
       const size=ctx.canvas.width;
       const surface=this.surface??=layer(N);
       const image=this.image??=surface.createImageData(N,N);
-      if(this.faceId!==id){
+      if(this.faceId!==id||this.expression!==expression){
         const face=layer(512);
-        Mochi.paintFace(face,id,'smile');
+        Mochi.paintFace(face,id,expression);
         this.paint=face.getImageData(0,0,512,512).data;
-        this.faceId=id;
+        this.faceId=id;this.expression=expression;
       }
       // The interaction map is offset upwards. A long ear or beak turning
       // under the body can need the extra margin of the renderer viewport.
