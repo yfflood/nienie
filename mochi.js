@@ -9,7 +9,7 @@ window.Mochi = (() => {
     {name:'葡萄熊', shell:'#bf9bfc', core:'#ffe2f2', chip:'#aa7aec', tint:'#eadbff'},
     {name:'可可狗', shell:'#e8a262', core:'#fff2d6', chip:'#b56239', tint:'#ffdfc9'},
     ...Produce,...Snacks,...Goods,...Sweets,...Ocean,...Bundles,...Planets,...Street,
-    ...(window.CalculatorToy?[window.CalculatorToy]:[])
+    ...(window.CalculatorToy?[window.CalculatorToy]:[]),...(window.NewCollection||[])
   ];
   function shapes(i) {
     const {shell} = flavors[i], parts = [];

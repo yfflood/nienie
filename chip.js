@@ -71,13 +71,13 @@
     p.vx=-c*t+s*w*r;p.vy=u*r;p.vz=s*t+c*w*r;
     p.nx=s*u;p.ny=-w;p.nz=c*u;
   }
-  function flake(list,loop,sx,sy,z,colors,x0,y0,reduced){
+  function flake(list,loop,sx,sy,z,colors,x0,y0,reduced,ball=null){
     let x=0,y=0;
     for(const v of loop){x+=v.x;y+=v.y;}
     x/=loop.length;y/=loop.length;
     const d=hypot(x-x0,y-y0),dir=d>.032?Math.atan2(y-y0,x-x0):rand(0,PI*2);
     const yaw=Math.atan2(-sx,1+SLOPE*sy),pitch=Math.atan2(sy,hypot(sx,1+SLOPE*sy));
-    const p={x,y:y+SLOPE*z,z,colors,yaw,pitch,roll:0};
+    const p={x,y:y+SLOPE*z,z,colors,yaw,pitch,roll:0,ball,source:{x,y}};
     axes(p);
     let radius=0;
     p.ring=loop.map(v=>{
@@ -104,17 +104,17 @@
     p.alpha=1;
     list.push(p);
   }
-  function update(p,dt,floor,limit,crowding){
+  function update(p,dt,floor,limit,crowding,keep){
     p.age+=dt;
     if(!p.hits&&p.age<.024){p.gap=p.y-floor;return;}
     if(p.hits>=2){
       // A long squeeze can shed over a hundred flakes. Speed up only the
       // settled ones' fade, preserving each launch and first two contacts.
-      p.rest+=dt*crowding;
+      p.rest+=dt*(keep?1:crowding);
       p.pitch+=(p.target-p.pitch)*(1-Math.exp(-25*dt));
       p.dx*=Math.exp(-13*dt);p.dz*=Math.exp(-13*dt);
       p.rz*=Math.exp(-12*dt);
-      p.alpha=clamp((p.stay+.34-p.rest)/.34,0,1);
+      p.alpha=keep?1:clamp((p.stay+.34-p.rest)/.34,0,1);
     }else{
       p.pitch+=p.rx*dt;p.yaw+=p.ry*dt;
       p.dy-=9.1*dt;p.y+=p.dy*dt;
@@ -212,9 +212,80 @@
     }
   }
 
+  // Pin a real shard to a material sample, not to a fixed screen position.
+  // The depth test below buries the shard when its patch is folded under.
+  function host(p){
+    while(p.ball?.mergedInto)p.ball=p.ball.mergedInto;
+    return p.ball;
+  }
+  function bind(p,clay,free,shell,fromFloor=false){
+    const b=host(p),g=b?b.gel:clay;
+    if(!g||b?.merged||(!b&&!free&&!shell?.hasOpening))return false;
+    let a;
+    if(b){
+      const angle=p.roll+p.yaw,reach=rand(.26,.61);
+      a=g.point(reach*cos(angle),reach*sin(angle),.19);
+    }else{
+      const {x,y}=fromFloor?p:p.source;
+      a=g.pick(x,y);
+      if(free&&!fromFloor&&!a){
+        const seed=g.beads[Math.floor(random()*g.beads.length)];
+        if(seed)a=g.pick(seed.x,seed.y);
+      }
+      if(a&&!free&&!shell.exposed(a.x,a.y))return false;
+    }
+    if(!a)return false;
+    p.sample=a;p.volume=b?g.cloud:g.beads;
+    p.alpha=1;p.spin=p.roll;p.size=rand(.56,.85);
+    return true;
+  }
+  function embedded(ctx,p,clay,free,shell){
+    const b=host(p),g=b?b.gel:clay;
+    if(!g||b?.merged)return false;
+    if(p.volume!==(b?g.cloud:g.beads)&&!bind(p,clay,free,shell))return false;
+    const a=p.sample;
+    let x=a.x,y=a.y,z=a.z,size=p.size,dx,dy,fade;
+    if(b){
+      const m=g.view,f=b.free,s=b.r*(f?.scale??1);
+      const u=m[0]*x+m[3]*y+m[6]*z,v=m[1]*x+m[4]*y+m[7]*z,d=m[2]*x+m[5]*y+m[8]*z;
+      const strain=f?.strain??0,foot=clamp(.5-.66*v,0,1);
+      const px=u*(1+strain*(.28*foot-.085))+strain*(f?.pushX??0)*(foot-.32);
+      const py=(v-strain*foot*.37*(u*u+d*d))*(f?.sy??1);
+      const screen=(py-d*(f?.tilt??0)*(f?.sz??1))/(f?.screenY??1);
+      const front=g.point(px,screen);
+      if(!front)return true;
+      fade=clamp((d-(m[2]*front.x+m[5]*front.y+m[8]*front.z)+.17)*9,0,1);
+      x=b.x+px*s*(f?.sx??1)*(1+.085*b.compression);
+      y=b.y+screen*s*(f?.screenY??1)*(1-.19*b.compression);
+      size=min(size,.25*s/p.radius);
+      dx=.84*px;dy=.84*screen;
+    }else{
+      if(!free&&!shell?.exposed(x,y))return true;
+      const front=g.pick(x,y);
+      if(!front)return true;
+      fade=clamp(2.3+(z-front.z)*1.8/g.gap,0,1);
+      dx=(x-(g.body?.cx??0))*.76;dy=(y-.12)*.72;
+    }
+    if(!fade)return true;
+    p.x=x;p.y=y;p.z=0;p.yaw=clamp(dx,-1,1);p.pitch=clamp(-dy,-1,1);
+    p.roll=p.spin+.56*(dx-dy);axes(p);
+    ctx.save();ctx.translate(x,y);ctx.scale(size,size);ctx.translate(-x,-y);
+    ctx.globalAlpha=fade*.29;ctx.fillStyle='#73321e';
+    ctx.beginPath();ctx.ellipse(x+.007,y-.008,p.radius*.85,p.radius*.67,p.roll,0,2*PI);ctx.fill();
+    p.alpha=.96*fade;draw(ctx,p);ctx.restore();
+    return true;
+  }
+
   window.WaxChips=class WaxChips {
-    constructor(reduced=false){this.list=[];this.reduced=reduced;}
+    constructor(reduced=false){
+      this.list=[];this.crumbs=[];this.bound=[];this.reduced=reduced;
+    }
     get active(){return this.list.length>0;}
+    get stuck(){return this.bound.length;}
+    get visible(){
+      return !!(this.active||this.stuck>0||this.shown||
+        (this.crumbs.length>0&&(window.Mix?.keepWax||window.Mix?.stickWax)));
+    }
     emit(chunks,x,y,item,pose=[1,0,0,1,0,0],cy=.24,zoom=1){
       const [a,b,c,d,tx,ty]=pose;
       const point=p=>({x:a*p.x+c*(cy-p.y)+tx*2.68/zoom,
@@ -246,17 +317,78 @@
       });
       for(let i=0;i<count;i++){
         const loop=[{x,y},edges[i*2],edges[i*2+1],edges[(i*2+2)%edges.length]];
-        flake(this.list,loop,-nx/max(.43,nz),-ny/max(.43,nz),clamp(z,.02,.52),colors,x,y,this.reduced);
+        flake(this.list,loop,-nx/max(.43,nz),-ny/max(.43,nz),clamp(z,.02,.52),colors,x,y,this.reduced,b);
       }
     }
-    draw(ctx,dt,floor,limit,free=false){
-      if(!this.active)return;
+    draw(ctx,dt,floor,limit,free=false,clay=null,tray=null,shell=null){
+      const keep=!!window.Mix?.keepWax,stick=!!window.Mix?.stickWax;
+      const pocket=tray?.sealed&&tray.pocket;
+      if(pocket)floor=pocket.floor+.072;
+      if(!stick&&this.stuck){
+        for(const p of this.bound){
+          p.volume=p.sample=null;
+          p.alpha=1;p.hits=p.rest=p.age=0;
+          p.dx*=.25;p.dy=.24;p.dz=.28;
+          this.list.push(p);
+        }
+        this.bound.length=0;
+      }
       const n=max(1,Math.ceil(dt/.012)),h=dt/n;
       const crowding=free?5:clamp(this.list.length/11,1,3.4);
-      for(const p of this.list)for(let j=0;j<n;j++)update(p,h,floor,limit,crowding);
-      this.list=this.list.filter(p=>p.alpha>0&&p.age<2.8);
+      const attach=(p,fromFloor)=>{
+        if(fromFloor&&tray){
+          // A passing gel can pick up the crumbs of a different key or
+          // kernel. Check the actual contact patch, not its shadow in flight.
+          if(tray.mount?.overhead)return false;
+          const owner=tray.loose.find(q=>{
+            const f=q.free;
+            return q.gel&&f&&f.y<=floor+f.r+.04&&
+              abs(q.x-p.x)<f.width*f.scale+p.radius&&
+              abs(f.slope*f.z-SLOPE*p.z)<f.length*f.slope+p.radius;
+          });
+          if(!owner)return false;
+          p.ball=owner;
+        }
+        const b=host(p);
+        if(!stick||this.stuck>=26||b?.merged)return false;
+        if(b&&this.bound.filter(q=>host(q)===b).length>=max(2,Math.floor(b.r*11)))return false;
+        if(!bind(p,clay,free,shell,fromFloor))return false;
+        if(this.bound.some(q=>q.sample===p.sample)){p.sample=p.volume=null;return false;}
+        this.bound.push(p);return true;
+      };
+      this.list=this.list.filter(p=>{
+        if(p.age===0&&attach(p,false))return false;
+        for(let j=0;j<n;j++)update(p,h,floor,limit,crowding,keep);
+        if(p.age<2.8&&p.alpha>0&&(!keep||p.rest<.28))return true;
+        p.pitch=p.target??PI/2;p.alpha=1;axes(p);
+        this.crumbs.push(p);
+        return false;
+      });
+      // Resting pieces are no longer time-stepped. Bound the pile, even
+      // after opening all 48 kernels, and keep a few for late mixing.
+      if(this.crumbs.length>38)this.crumbs.splice(0,this.crumbs.length-38);
+      for(const p of this.crumbs){
+        const side=max(.24,limit*.92-p.radius);
+        p.x=pocket?clamp(p.x,pocket.mid-pocket.half*.86,pocket.mid+pocket.half*.86):clamp(p.x,-side,side);
+        if(pocket)p.z=clamp(p.z,-.18,.18);
+        p.y=floor+p.half;
+      }
+      if(stick&&this.stuck<26){
+        const scoop=!this.mixing||(!this.wasFree&&free);
+        if(scoop||free||tray?.loose.length)this.crumbs=this.crumbs.filter(p=>!attach(p,!scoop));
+      }
+      this.mixing=stick;this.wasFree=free;
       this.list.sort((a,b)=>a.z-b.z);
       ctx.save();ctx.lineJoin='round';
+      if(pocket){
+        ctx.scale(1,-1);ctx.clip(tray.rim);ctx.scale(1,-1);
+      }
+      this.shown=keep&&!!this.crumbs.length;
+      if(this.shown){
+        for(const p of this.crumbs)shadow(ctx,p,floor);
+        for(const p of this.crumbs)draw(ctx,p);
+      }
+      if(stick)this.bound=this.bound.filter(p=>embedded(ctx,p,clay,free,shell));
       for(const p of this.list)shadow(ctx,p,floor);
       for(const p of this.list)draw(ctx,p);
       ctx.restore();

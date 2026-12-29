@@ -200,6 +200,52 @@
       if(strength>.55)bubble(s,rand(.078,.146),.16*f,pitch*445);
     });
   }
+  // Texture follows finger speed. A stroke excites many irregular contacts
+  // inside one short buffer, keeping the audio node count low on phones.
+  function rub(power=.65,x=0,wax=false){
+    const {salt,glitter,beads}=window.Mix??{};
+    const count=+!!salt + +!!glitter + +!!beads + +!!wax;
+    if(!count||power<=0)return;
+    const force=clamp(power),gain=(.48+.52*force)/Math.sqrt(count);
+    play('rub',.064,.164,x,s=>{
+      if(glitter){
+        // Thin foil creates a soft rustle with very short bright flecks.
+        let low=0;
+        const speed=rand(64,91);
+        for(let i=0;i<s.length;i++){
+          const t=i/rate,v=rand(-1,1);
+          low+=.54*(v-low);
+          const brush=Math.min(1,t*144)*Math.exp(-t*15)*(.77+.23*Math.sin(speed*t));
+          s[i]+=(v-low)*brush*.36*gain;
+        }
+        flakes(s,.004,.105,4+Math.round(force*6),.13*gain,1.56);
+      }
+      if(salt){
+        // Crystals fracture in clusters, with tiny clicks on the tail.
+        for(let j=0;j<6+Math.floor(force*6);j++){
+          const t=rand(0,.102),a=rand(.11,.31)*gain,hz=rand(1250,3490);
+          tone(s,t,a,hz*1.68,hz,.0032,.0013);
+          puff(s,t,.79*a,.004);
+          tone(s,t+rand(.002,.008),a*.71,hz*.81,hz*.45,.0034,.0015);
+        }
+      }
+      if(beads){
+        // Rounded inclusions knock together in damped pairs.
+        for(let j=0;j<2+Math.round(force*2);j++){
+          const t=rand(0,.094),a=rand(.22,.39)*gain,hz=rand(422,809);
+          touch(s,t,a,hz);
+          tone(s,t,.52*a,hz*2.4,hz*2.08,.004,.002);
+          touch(s,t+rand(.007,.018),.5*a,hz*.83);
+        }
+      }
+      if(wax){
+        // Broken shell shards crunch more coarsely than salt.
+        sample(s,rand(0,.017),'crisp',gain*.54,rand(.72,1.02));
+        flakes(s,.006,.095,7,.24*gain,.72);
+        puff(s,.005,.34*gain,.029);
+      }
+    });
+  }
   function popJuice(strength=1,x=0){
     const f=clamp(strength);
     if(!f)return;
@@ -272,5 +318,5 @@
       }
     });
   }
-  window.CrispAudio={select,unlock,setEnabled,crack,squish,popJuice,slap,finish,swap,honk,fissure,pluck};
+  window.CrispAudio={select,unlock,setEnabled,crack,squish,rub,popJuice,slap,finish,swap,honk,fissure,pluck};
 })();

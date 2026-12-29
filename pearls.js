@@ -361,8 +361,17 @@ window.PearlTray=(()=>{
       bag.push([.953*h*sp(Math.sin(u)),.826*y-.185,.587*h*sp(Math.cos(u))]);
     }
   }
-  function outline(m){
+  function outline(m,tray){
     const points=bag.map(([x,y,z])=>turn(m,x,y,z)).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    if(tray.sealed){
+      // Project the low edge of the wrapper itself. The number and sizes
+      // of its contents can change as individual fillings are kneaded.
+      let low=Infinity;
+      for(const p of points)low=Math.min(low,p[1]);
+      const foot=points.filter(p=>p[1]<low+.093);
+      const left=foot[0][0],right=foot[foot.length-1][0];
+      tray.pocket={floor:low+.24,mid:(left+right)*.5,half:(right-left)*.5};
+    }
     const rim=new Path2D();
     for(let i=0;i<2;i++){
       const hull=[];
@@ -489,7 +498,13 @@ window.PearlTray=(()=>{
     }
     release(){
       this.time=0;
+      this.elastic=!!window.Mix?.elastic;
+      this.duration=this.elastic?1:.38;
       for(const p of this.pins){
+        if(this.elastic){
+          p.startX=p.dx;p.startY=p.dy;p.startZ=p.dz;p.startLift=p.lift;
+          continue;
+        }
         const hold=p.haul?.16:p.touch?.975:.81;
         p.endX=p.dx*hold;p.endY=p.dy*hold;
         p.endZ=p.touch?p.drop:p.haul?0:p.dz*.26;
@@ -500,7 +515,12 @@ window.PearlTray=(()=>{
         if(this.time===undefined)return false;
         this.time+=dt;
         const u=1-Math.exp(-dt*17);
+        const recoil=this.elastic?Slime.recoil(this.time,this.gel.reduced):0;
         for(const p of this.pins){
+          if(this.elastic){
+            p.dx=p.startX*recoil;p.dy=p.startY*recoil;p.dz=p.startZ*recoil;p.lift=p.startLift*recoil;
+            continue;
+          }
           p.dx+=(p.endX-p.dx)*u;p.dy+=(p.endY-p.dy)*u;p.dz+=(p.endZ-p.dz)*u;
           p.lift*=1-u;
         }
@@ -595,7 +615,7 @@ window.PearlTray=(()=>{
     move(hands,dt){
       if(!this.fold)return false;
       const changed=this.fold.move(hands,dt);
-      if(this.fold.time>.38)this.turn(this.view);
+      if(this.fold.time>=this.fold.duration)this.turn(this.view);
       return changed;
     }
     surface(){
@@ -824,6 +844,7 @@ window.PearlTray=(()=>{
     constructor(item,canvas,art,slow,mount=null){
       this.ctx=canvas.getContext('2d');
       this.mount=mount;
+      this.sealed=!!item.sealed;
       this.art=art;this.slow=slow;this.item=item;this.stick=item.pearls?.length===4;
       this.balls=(mount?.parts??item.pearls).map((p,index)=>({...p,index,home:p,free:null,swirl:index*2.4,depth:0,mark:null,marks:[],gel:null,
         prints:mount?[]:decorations(item,index),socketZ:this.stick||mount?p.z:rowsZ[index]??p.z,
@@ -839,6 +860,10 @@ window.PearlTray=(()=>{
       this.dirty=true;
     }
     setView(matrix){
+      this.modelView=matrix;
+      for(const b of this.loose??[])if(b.joined&&!b.hands.length){
+        b.gel.turn(matrix);b.gel.draw();
+      }
       if(this.mount){
         // Turning the parent cannot move a detached piece on the table.
         this.mount.orient(matrix,this.balls);this.view=identity;this.dirty=true;
@@ -846,7 +871,7 @@ window.PearlTray=(()=>{
       }
       if(this.view&&this.view.every((v,i)=>v===matrix[i]))return;
       const m=this.view=Array.from(matrix);
-      for(const b of this.balls)if(!b.free){
+      for(const b of this.order)if(!b.free){
         place(b,m);
         if(b.filling?.cloud)this.pending.add(b);
       }
@@ -876,6 +901,7 @@ window.PearlTray=(()=>{
       if(this.loose.length)this.awake=Math.max(1,this.awake);
     }
     slam(){
+      if(this.sealed||this.mount?.overhead)return;
       for(const b of this.balls){
         if(!b.gel||b.hands.length)continue;
         this.refresh(b);
@@ -893,7 +919,7 @@ window.PearlTray=(()=>{
     // A drag through the opposite side is a fold, even if it travels
     // farther than one radius. Pull outside the outline to lift a ball.
     guide(b,dt){
-      if(b.hands.length!==1)return;
+      if(this.sealed||b.hands.length!==1)return;
       const p=b.hands[0];
       const dx=p.x-p.sx,dy=p.y-p.sy;
       if(!p.haul){
@@ -981,6 +1007,7 @@ window.PearlTray=(()=>{
         for(let i=0;i<loose.length;i++)for(let j=0;j<i;j++){
           // Carry over the other pieces without sweeping them into a pile.
           if(this.desk&&(loose[i].hands.length||loose[j].hands.length))continue;
+          if(loose[i].gel&&loose[j].gel&&(loose[i].hands[0]?.haul||loose[j].hands[0]?.haul))continue;
           separate(loose[i],loose[j],this.mount);
         }
         for(const b of loose){
@@ -1015,7 +1042,7 @@ window.PearlTray=(()=>{
                 f.peak=Math.max(f.spread,Math.min(1,v/6.5)*(this.slow?.73:1));
                 // A harder slap permanently displaces more of the filling.
                 // Only the elastic part of this strain will spring back.
-                f.plastic=Math.min(.24,f.plastic+.14*f.peak*f.peak);
+                if(!window.Mix?.elastic)f.plastic=Math.min(.24,f.plastic+.14*f.peak*f.peak);
                 f.pushX=clamp(.165*f.vx,-.52,.52);
                 f.pushZ=clamp(.23*f.vz+.054*Math.sin(b.swirl),-.42,.42);
                 this.awake=Math.max(this.awake,2.45);
@@ -1048,7 +1075,131 @@ window.PearlTray=(()=>{
     }
     sizeGel(b){
       const g=b.filling??b.gel,h=g.half;
-      g.resize(h,h,Math.min(256,2*h*b.r*this.unit),1,null,104);
+      g.resize(h,h,Math.min(b.joined?448:256,2*h*b.r*this.unit),1,null,104);
+    }
+    canCombine(){
+      return !(this.sealed&&this.remaining)&&this.order.filter(b=>b.gel).length>1;
+    }
+    joinAt(b,p){
+      // Incidental collisions and small pinches shouldn't swallow a neighbour.
+      if(!p.haul&&Math.hypot(p.x-p.sx,p.y-p.sy)<b.r*.72)return;
+      let closest,score=1;
+      for(const q of this.order){
+        if(q===b||!q.gel||q.hands.length)continue;
+        const radius=q.r*(q.free?.scale??1);
+        const d=Math.min(Math.hypot(q.x-p.x,q.y-p.y)/(radius+.46*b.r),
+          Math.hypot(q.x-b.x,q.y-b.y)/(.82*(radius+b.r)));
+        if(d<score){closest=q;score=d;}
+      }
+      if(closest)this.combine([closest,b]);
+    }
+    combine(parts=this.order.filter(b=>b.gel)){
+      if(this.sealed&&(this.remaining||parts.length!==this.order.length))return false;
+      if(parts.length<2||parts.some(b=>b.hands.length||!b.gel))return false;
+      const [b,...consumed]=parts,g=b.gel,overhead=this.mount?.overhead;
+      const other=consumed[0],angle=Math.atan2(other.y-b.y,other.x-b.x);
+      const gather=!this.slow&&parts.some(q=>Math.hypot(q.x-b.x,q.y-b.y)>1.3*(q.r+b.r));
+      const approach=gather?parts.map(q=>{
+        let image=q.gel.canvas;
+        if(q===b){
+          // The surviving gel reuses its texture for the continuous surface.
+          const copy=document.createElement('canvas');
+          copy.width=copy.height=image.width;copy.getContext('2d').drawImage(image,0,0);
+          image=copy;
+        }
+        const r=q.r*q.gel.half*(q.free?.scale??1);
+        return {image,x:q.x,y:q.y,rx:r*(q.free?.sx??1),ry:r*(q.free?.screenY??1)};
+      }):null;
+      // Use physical volume across merges, including pieces temporarily
+      // magnified for overhead play. The wax-layer counters stay per socket.
+      const masses=parts.map(q=>q.volume??q.home.r**3);
+      const total=masses.reduce((a,c)=>a+c,0);
+      const sum=f=>parts.reduce((n,q,i)=>n+masses[i]*f(q),0)/total;
+      const mix=key=>[0,1,2].map(i=>sum(q=>q.gel[key][i]));
+      const rgb=mix('milk'),ink=mix('jam'),shade=mix('deep');
+      // Keep separate streaks of the original sweets, including the hues
+      // from previous folds. Joining two pieces doesn't add five new dyes.
+      if(this.item.rainbow){
+        const hues={'#ff9ca8':0,'#ffbf78':.17,'#ffe972':.33,'#8ff4bd':.5,
+          '#82e2ff':.67,'#cfabff':.89,'#ffa5e2':1};
+        b.dyes=parts.flatMap(q=>q.dyes??[hues[q.core]??.55]);
+      }
+      const radius=Math.min(.71,Math.cbrt(total));
+      const size=overhead?Math.min(.64,Math.cbrt(parts.reduce((n,q)=>n+q.r**3,0))):radius;
+      const x=sum(q=>q.x),y=sum(q=>q.y);
+      const z=overhead?0:sum(q=>q.free?.z??.14);
+      if(overhead){
+        const rest=b.restPose;
+        rest.r=radius;rest.free.r=rest.free.width=rest.free.length=.84*radius;
+        rest.free.y=this.floor+rest.free.r;
+        rest.free.vx=rest.free.vy=rest.free.vz=0;
+      }
+      b.volume=total;b.joined=parts.reduce((n,q)=>n+(q.joined??1),0);
+      for(const q of parts)this.pending.delete(q);
+      for(const q of consumed){
+        q.merged=true;q.mergedInto=b;q.gel=q.filling=q.free=q.restPose=q.fusion=null;
+      }
+      this.order=this.order.filter(q=>!q.merged);
+      this.loose=this.loose.filter(q=>!q.merged&&q!==b);
+      b.r=size;b.x=x;b.y=y;b.free=null;b.compression=b.velocity=0;
+      if(this.sealed){
+        // Keep the whole filling in the pouch's own frame. Even the fully
+        // kneaded mass must turn with the bag and never enter free flight.
+        b.home={...b.home,x:0,y:-.77+size,r:size};b.socketZ=0;
+        place(b,this.view);
+      }else{
+        this.loose.push(b);
+        const f=detach(b,z,this.desk?.slope??depthSlope);
+        if(!overhead)f.y=Math.max(this.floor+f.r,f.y);
+        project(b);
+      }
+      // A single connected material lattice replaces the individual gels.
+      // Its narrow waist fills out from both sides along the actual join axis.
+      g.rainbow=!!this.item.rainbow;
+      g.milk=rgb;g.jam=ink;g.deep=shade;
+      this.remix(b);
+      if(!this.slow){
+        const c=Math.cos(angle),s=Math.sin(angle),m=g.view;
+        const axis=[c*m[0]+s*m[1],c*m[3]+s*m[4],c*m[6]+s*m[7]];
+        const samples=new Float32Array(g.cloud.length*6);
+        let i=0;
+        for(const p of g.cloud){
+          const t=p.x*axis[0]+p.y*axis[1]+p.z*axis[2];
+          const neck=.08+.32*Math.exp(-40*t*t),u=.32*Math.tanh(3*t)+neck*t;
+          for(const [j,v] of [p.x,p.y,p.z].entries()){
+            samples[i++]=v;samples[i++]=u*axis[j]-neck*v;
+          }
+        }
+        b.fusion={samples,approach,time:0};this.softenJoin(b,0);
+      }
+      this.sizeGel(b);
+      this.awake=2.5;this.dirty=true;
+      this.onCombine?.(b,consumed);
+      return b;
+    }
+    remix(b){
+      const g=b.gel;
+      g.make();
+      if(b.dyes)for(const p of g.beads){
+        const i=clamp(.5+.44*p.x-.48*p.y+.095*Math.sin(p.x*7+p.y*3),0,.9999);
+        p.ink=clamp(b.dyes[Math.floor(i*b.dyes.length)]+.09*(p.ink-.5),0,1);
+      }
+      g.bindVolume(null,b.joined?this.modelView:identity,0);
+    }
+    softenJoin(b,dt){
+      const state=b.fusion;
+      state.time+=dt;
+      const t=clamp((state.time-(state.approach?.26:0))/.5,0,1);
+      const stretch=Math.cos(t*5.7)*(1-t)**2;
+      const a=state.samples;
+      let i=0;
+      for(const p of b.gel.cloud){
+        p.x=a[i]+a[i+1]*stretch;p.y=a[i+2]+a[i+3]*stretch;p.z=a[i+4]+a[i+5]*stretch;
+        i+=6;
+      }
+      if(t===1)b.fusion=null;
+      b.gel.surfaceDirty=true;
+      return true;
     }
     spread(enabled){
       // Keep the resting poses in the original scene. Only the view and
@@ -1063,7 +1214,7 @@ window.PearlTray=(()=>{
           b.restPose={x:b.x,y:b.y,r:b.r,free:b.free};
           b.x=pitch*(i%cols-(width-1)/2);
           b.y=.24-pitch*(row-(rows-1)/2);
-          b.r=pitch*.397;b.free=null;detach(b,0);
+          b.r=Math.min(.64,pitch*.397*Math.cbrt(b.joined??1));b.free=null;detach(b,0);
         }else{
           Object.assign(b,b.restPose);b.restPose=null;
         }
@@ -1074,10 +1225,10 @@ window.PearlTray=(()=>{
       this.mount.dirty=true;this.dirty=true;this.awake=2;
     }
     round(){
-      if(this.mount){
+      if(this.mount||this.loose.some(b=>b.joined)){
         for(const b of this.loose)if(b.gel){
           const old=b.free;
-          b.free=null;b.gel.make();b.gel.bindVolume(null,identity,0);this.sizeGel(b);
+          b.fusion=null;b.free=null;this.remix(b);this.sizeGel(b);
           detach(b,old.z,old.slope);
         }
         this.awake=2;this.dirty=true;return;
@@ -1085,7 +1236,7 @@ window.PearlTray=(()=>{
       this.loose=[];this.awake=0;this.empty=0;
       this.pending.clear();
       for(const b of this.balls)if(b.gel){
-        place(b,this.view);b.free=null;b.velocity=b.compression=0;
+        place(b,this.view);b.free=b.fusion=null;b.velocity=b.compression=0;
         b.hands=[];b.gel.make();b.gel.bindVolume?.(null,this.view,0);this.sizeGel(b);
       }
       this.order.sort((a,b)=>a.z-b.z);
@@ -1094,7 +1245,7 @@ window.PearlTray=(()=>{
     pick(pt){
       if(this.mount)return this.mount.pick(pt,this.balls);
       let nearest,score=Infinity;
-      for(const b of this.balls){
+      for(const b of this.order){
         const [x,y]=local(b,pt),d=x*x+y*y;
         const inside=b.gel?b.gel.hit(x,y):d<=1;
         if(!inside&&(d>1.16**2||b.gel?.point&&!b.gel.point(x,y,.16)))continue;
@@ -1108,6 +1259,7 @@ window.PearlTray=(()=>{
     }
     grip(p,light){
       const b=p.ball;
+      b.fusion=null;
       p.soft=true;
       const [x,y]=local(b,p);
       const c=b.gel.point?.(x,y,Infinity);
@@ -1127,6 +1279,7 @@ window.PearlTray=(()=>{
       }
     }
     start(p,now){
+      while(p.ball.merged)p.ball=p.ball.mergedInto;
       const b=p.ball;
       this.refresh(b);
       b.hands.push(p);
@@ -1188,6 +1341,7 @@ window.PearlTray=(()=>{
       b.hands.splice(b.hands.indexOf(p),1);
       if(!b.hands.length){
         b.gel?.release();b.velocity=-1.8;
+        if(!cancel&&b.gel&&!this.sealed)this.joinAt(b,p);
         if(b.free){
           if(cancel)b.free.vx=b.free.vy=b.free.vz=0;
           else if(p.haul&&p.down>1.7&&!this.mount?.overhead)b.free.vy=Math.min(b.free.vy,-1.22*p.down);
@@ -1212,6 +1366,12 @@ window.PearlTray=(()=>{
       p.grip.haul=p.haul;
       p.grip.x=p.gx+(1-blend)*(x-p.ox)+blend*clamp(.13*(p.x-p.sx)/r,-.36,.36);
       p.grip.y=p.gy+(1-blend)*(y-p.oy)+blend*clamp(.13*(p.y-p.sy)/r,-.36,.36);
+      if(this.sealed){
+        // A closed pouch allows a local pinch, never a pull out of the bag.
+        const dx=p.grip.x-p.gx,dy=p.grip.y-p.gy;
+        const gain=Math.min(1,(b.joined?.81:.42)/Math.max(.01,Math.hypot(dx,dy)));
+        p.grip.x=p.gx+dx*gain;p.grip.y=p.gy+dy*gain;
+      }
       return p.grip;
     }
     peel(b,now,onPeel){
@@ -1266,13 +1426,13 @@ window.PearlTray=(()=>{
       // The next touch always brings its own sphere up to date immediately.
       for(let i=0;i<3&&this.pending.size;i++)this.refresh(this.pending.values().next().value);
       if(this.pending.size)moving=true;
-      if(!this.mount&&this.loose.length===this.total&&this.empty<1){
+      if(!this.mount&&this.loose.length===this.order.length&&this.empty<1){
         this.empty=Math.min(1,this.empty+dt*3.4);moving=true;
       }
-      for(const b of this.balls){
+      for(const b of this.order){
         if(b.hands.length&&!b.gel)this.peel(b,now,onPeel);
         if(b.gel){
-          const changed=b.gel.move(b.hands.map(p=>this.moveGrip(p)),dt);
+          const changed=b.fusion?this.softenJoin(b,dt):b.gel.move(b.hands.map(p=>this.moveGrip(p)),dt);
           if(pool(b,changed)||changed){b.gel.draw();moving=true;}
         }
         if(!b.hands.length&&!b.velocity&&!b.compression)continue;
@@ -1292,7 +1452,28 @@ window.PearlTray=(()=>{
     }
     paintBall(b){
       const ctx=this.ctx;
+      if(this.sealed&&b.joined){
+        ctx.save();ctx.clip(this.rim);
+        this.paintPiece(b);
+        ctx.restore();
+      }else this.paintPiece(b);
+    }
+    paintPiece(b){
+      const ctx=this.ctx;
+      if(b.fusion?.approach&&b.fusion.time<.35){
+        const t=b.fusion.time/.35,travel=t*t*(3-2*t);
+        const radius=1-.47*travel**3,fade=clamp((t-.65)/.35,0,1);
+        ctx.save();ctx.globalAlpha*=1-fade;
+        for(const p of b.fusion.approach){
+          const x=p.x+(b.x-p.x)*travel,y=p.y+(b.y-p.y)*travel+.12*Math.sin(Math.PI*t);
+          const rx=p.rx*radius,ry=p.ry*radius;
+          ctx.drawImage(p.image,x-rx,-y-ry,2*rx,2*ry);
+        }
+        ctx.restore();
+        if(!fade)return;
+      }
       ctx.save();ctx.translate(b.x,-b.y);
+      if(b.fusion?.approach)ctx.globalAlpha*=clamp((b.fusion.time-.2275)/.1225,0,1);
       if(b.free){
         const f=b.free;
         const contact=clamp(1-(f.y-this.floor-f.r)/(f.r*.83),0,1);
@@ -1335,8 +1516,12 @@ window.PearlTray=(()=>{
       else if(this.empty<1){
         if(this.rotate){
           this.hasCover=wrapper(this,this.view);
-          if(!this.stick)this.rim=outline(this.view);
+          if(!this.stick)this.rim=outline(this.view,this);
           this.rotate=false;
+        }
+        if(this.sealed&&this.order.length===1){
+          const b=this.order[0];
+          b.x=this.pocket.mid*.72;b.y=this.pocket.floor+.98*b.r;
         }
         ctx.save();ctx.globalAlpha=1-this.empty;
         if(!this.slow)ctx.translate(0,-.23*this.empty*this.empty);

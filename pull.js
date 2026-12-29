@@ -61,7 +61,7 @@ window.PickApart=(()=>{
         const i=this.slots[triangle[k]/3],d=(k%256-128)**2+((k>>8)-141)**2;
         if(i>=0&&d<best){found=balls[i];best=d;}
       }
-      return found??balls.find(b=>!b.gel)??balls[0];
+      return found??balls.find(b=>!b.gel&&!b.merged)??balls.find(b=>!b.merged);
     }
     pick(pt,balls){
       // Test the loose objects in reverse draw order, then the closest

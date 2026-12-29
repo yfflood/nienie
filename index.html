@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#79d5ff">
   <title>脆皮捏捏</title>
   <link rel="icon" href="mochi-15.webp">
-  <link rel="stylesheet" href="sky.css?v=18">
+  <link rel="stylesheet" href="sky.css?v=19">
 </head>
 <body>
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -70,6 +70,9 @@
   <header>
     <h1><img src="logo.svg" alt="脆皮捏捏" draggable="false"></h1>
     <div class="controls">
+      <button class="round" id="mix" title="DIY 配料与手感" aria-label="DIY 配料与手感" aria-haspopup="dialog">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1Q18 13 28 15Q18 17 16 30Q13 17 3 15Q13 13 16 1Z" fill="white" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="M25 2v6m-3-3h6M6 22v6m-3-3h6" stroke="#bb3458" stroke-width="3" stroke-linecap="round"/></svg>DIY
+      </button>
       <button class="round" id="audio" aria-label="关闭声音" title="关闭声音" aria-pressed="true">
         <svg viewBox="0 0 36 36" aria-hidden="true">
           <path d="M4 14Q4 12 6 12H10L18 5Q20 4 20 7V29Q20 32 18 31L10 24H6Q4 24 4 22Z" fill="currentColor"/>
@@ -86,10 +89,13 @@
       </button>
     </div>
   </header>
-  <div id="meter" role="meter" aria-label="剩余脆皮" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100">
-    <div class="groove" id="fill"><i></i><i></i><i></i></div>
-    <svg aria-hidden="true"><use href="#treat"/></svg>
-    <span id="percent">100%</span>
+  <div id="progress">
+    <div id="meter" role="meter" aria-label="剩余脆皮" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100">
+      <div class="groove" id="fill"><i></i><i></i><i></i></div>
+      <svg aria-hidden="true"><use href="#treat"/></svg>
+      <span id="percent">100%</span>
+    </div>
+    <button id="combine" hidden>合成一团</button>
   </div>
   <section class="arena">
     <div id="stage">
@@ -126,32 +132,71 @@
   </div>
 </main>
 <canvas id="fx" aria-hidden="true"></canvas>
+<dialog id="recipe" aria-labelledby="recipe-title">
+  <form method="dialog">
+    <div class="recipe-top">
+      <h2 id="recipe-title"><span>DIY</span> 捏捏工坊</h2>
+      <button class="dismiss" aria-label="关闭工坊"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-linecap="round" stroke-width="4"/></svg></button>
+    </div>
+    <h3>给软馅加点料 <small>可混搭，点选试听</small></h3>
+    <div class="mix-ins">
+      <button type="button" data-mix="salt" aria-pressed="false">
+        <svg viewBox="0 0 100 66" aria-hidden="true">
+          <defs><radialGradient id="salt-light" cx=".32" cy=".27" r=".73"><stop stop-color="#fff"/><stop stop-color="#fffdf0" offset=".45"/><stop stop-color="#d9e8ff" offset=".8"/><stop stop-color="#9faee7" offset="1"/></radialGradient></defs>
+          <g fill="url(#salt-light)" stroke="#828abe" stroke-width="1.5"><circle cx="62" cy="38" r="19"/><circle cx="36" cy="25" r="15"/><circle cx="37" cy="47" r="11"/><circle cx="16" cy="38" r="6"/><circle cx="84" cy="24" r="6"/></g>
+          <path d="m55 36 3-8 3 8 6 2-6 2-3 8-3-8-6-2Z" fill="#fff"/>
+        </svg>珍珠盐
+      </button>
+      <button type="button" data-mix="glitter" aria-pressed="false">
+        <svg viewBox="0 0 100 66" aria-hidden="true">
+          <g stroke-linejoin="round" stroke-width="2"><path d="M40 7Q43 28 62 32Q43 35 40 58Q36 35 17 32Q36 28 40 7Z" fill="#ffdd3f" stroke="#cd762f"/><path d="M71 26Q73 39 84 42Q73 44 71 58Q69 44 58 42Q69 39 71 26Z" fill="#ff80bf" stroke="#ba4b85"/><path d="m65 4 3 9 8 2-8 3-3 9-3-9-8-3 8-2Z" fill="#fff" stroke="#b56dd9"/></g>
+          <path d="M40 20 42 30 51 32 42 34 40 44 38 34 30 32 38 30Z" fill="#fff"/><g fill="#ad6de6"><circle cx="18" cy="16" r="3"/><circle cx="53" cy="54" r="2"/><circle cx="86" cy="25" r="2.5"/></g>
+        </svg>细闪
+      </button>
+      <button type="button" data-mix="beads" aria-pressed="false">
+        <svg viewBox="0 0 100 66" aria-hidden="true">
+          <g stroke-width="1.8"><circle cx="35" cy="25" r="13" fill="#ff7792" stroke="#bd3e64"/><circle cx="62" cy="40" r="17" fill="#43d4f1" stroke="#1886b8"/><circle cx="33" cy="47" r="11" fill="#ffce31" stroke="#d88028"/><circle cx="69" cy="13" r="7" fill="#c287f7" stroke="#9751b9"/><circle cx="13" cy="35" r="6" fill="#69d893" stroke="#36946c"/></g>
+          <path d="M28 22q1-3 5-4m19 19q1-5 7-6M27 46l3-3" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none"/>
+        </svg>小颗粒
+      </button>
+    </div>
+    <div class="switches">
+      <button type="button" data-mix="elastic" role="switch" aria-checked="false"><span>自动回弹<small>松手后，软馅慢慢弹回去</small></span></button>
+      <button type="button" data-mix="keepWax" role="switch" aria-checked="false">保留碎蜡皮</button>
+      <button type="button" data-mix="keepJuice" role="switch" aria-checked="false">保留爆浆</button>
+      <button type="button" data-mix="stickWax" role="switch" aria-checked="false"><span>碎蜡粘上软馅<small>和面团一起揉，听听脆响</small></span></button>
+    </div>
+    <div class="recipe-bottom"><button type="button" id="clear-recipe">恢复默认</button><button class="done">继续捏</button></div>
+  </form>
+</dialog>
 <script src="produce.js?v=15"></script>
 <script src="snacks.js"></script>
 <script src="goods.js?v=11"></script>
 <script src="sweets.js?v=6"></script>
 <script src="ocean.js?v=6"></script>
-<script src="bundles.js?v=9"></script>
+<script src="bundles.js?v=19"></script>
 <script src="planets.js?v=7"></script>
 <script src="street.js?v=9"></script>
 <script src="calculator.js?v=16"></script>
-<script src="mochi.js?v=15"></script>
+<script src="collection.js?v=19"></script>
+<script src="mochi.js?v=19"></script>
 <script src="render.js?v=15"></script>
 <script src="projection.js?v=15"></script>
 <script src="surface.js?v=14"></script>
-<script src="chip.js?v=14"></script>
-<script src="ooze.js?v=14"></script>
-<script src="slime.js?v=11"></script>
+<script src="chip.js?v=19"></script>
+<script src="ooze.js?v=19"></script>
+<script src="slime.js?v=19"></script>
 <script src="skin.js?v=12"></script>
-<script src="dough.js?v=17"></script>
+<script src="dough.js?v=19"></script>
 <script src="table.js?v=18"></script>
-<script src="fold.js?v=13"></script>
-<script src="gravity.js?v=17"></script>
-<script src="pull.js?v=18"></script>
-<script src="pearls.js?v=18"></script>
+<script src="fold.js?v=19"></script>
+<script src="gravity.js?v=19"></script>
+<script src="pull.js?v=19"></script>
+<script src="pearls.js?v=19"></script>
 <script src="sounds.js"></script>
 <script src="honk.js"></script>
-<script src="sfx.js?v=15"></script>
-<script src="play.js?v=18"></script>
+<script src="sfx.js?v=19"></script>
+<script src="toppings.js?v=19"></script>
+<script src="play.js?v=19"></script>
 </body>
 </html>

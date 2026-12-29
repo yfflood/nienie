@@ -36,6 +36,8 @@ window.Bundles=(()=>{
     });
     return {
       name,shell,core,chip,tint,sound:berry?'fruit':'candy',
+      sealed:berry||rice,
+      liquid:berry?['蓝莓','#8049db','#361085','#ecd4ff']:rice?['桂花蜜','#ffa522','#bf5509','#fff492']:null,
       pearls,rainbow:index===2,coat:berry?[.69,.95,.54]:rice?[.51,1,.89]:[1,.59,.94],
       build(p){
         // A slightly inset row behind the visible balls closes the interstices.

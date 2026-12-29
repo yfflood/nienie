@@ -25,6 +25,8 @@ window.FoldSolver=(()=>{
     }
     begin(){
       this.relaxing=0;
+      this.elastic=false;
+      this.oldBonds=this.bonds.length;
       this.pending=null;
       this.gel.link();
       this.basis();
@@ -211,6 +213,21 @@ window.FoldSolver=(()=>{
     release(a,cancel){
       const {s,c}=this;
       this.grips.delete(a);
+      if(!this.grips.size&&window.Mix?.elastic){
+        // Undo only the new seams created by this stretch. The original
+        // folded layers remain bonded and can be stretched together again.
+        for(let k=this.oldBonds;k<this.bonds.length;k+=3){
+          const i=this.bonds[k],j=this.bonds[k+1];
+          this.seams.delete(i*this.nodes.length+j);
+          this.degree[i]--;this.degree[j]--;
+        }
+        this.bonds.length=this.oldBonds;
+        this.pending=null;this.elastic=true;this.relaxing=1;
+        for(const b of this.nodes){
+          b.tx=b.X;b.ty=b.Y;b.tz=b.Z;b.press=0;
+        }
+        return;
+      }
       const dy=c*(a.gy-a.ay)-s*(a.gz-a.az),z=s*(a.gy-a.ay)+c*(a.gz-a.az);
       const support=this.support(a,a.gx,dy);
       const laying=!cancel&&a.walk>.14&&Number.isFinite(support);
@@ -242,6 +259,17 @@ window.FoldSolver=(()=>{
       this.relaxing=.53;
     }
     settle(dt){
+      if(this.elastic){
+        this.relaxing=max(0,this.relaxing-dt);
+        const f=Slime.recoil(1-this.relaxing,this.body.slow);
+        for(const b of this.nodes){
+          b.X=mix(b.ox,b.tx,f);
+          b.Y=max(this.body.ground,mix(b.oy,b.ty,f));
+          b.Z=mix(b.oz,b.tz,f);
+        }
+        if(!this.relaxing){this.body.measure();this.gel.link();}
+        return;
+      }
       const f=1-exp(-dt*14);
       for(const b of this.nodes){
         b.X=mix(b.X,b.tx,f);b.Y=mix(b.Y,b.ty,f);b.Z=mix(b.Z,b.tz,f);

@@ -54,6 +54,7 @@ window.GelBody=(()=>{
       const dy=floor-this.floor;
       for(const b of this.gel.beads){
         b.Y+=dy;b.oy+=dy;b.ty+=dy;
+        if(this.recovering)b.restY+=dy;
       }
       this.floor=floor;this.limit=limit;this.measure();this.active=max(.5,this.active);
     }
@@ -72,6 +73,7 @@ window.GelBody=(()=>{
     }
     // A catch, another throw, or a turn starts from the deformed pose.
     stopShape(){
+      this.recovering=false;
       this.initial=false;this.knead.relaxing=0;this.peak=this.spread=this.squash=0;
       this.first=false;this.measure();this.snapshot();
     }
@@ -127,7 +129,14 @@ window.GelBody=(()=>{
     }
     land(speed){
       if(speed<.74||this.age-this.lastHit<.22)return;
+      // A falling fold can touch down before its elastic recovery ends.
+      // Keep the original grip reference across the impact snapshot.
+      const returning=this.knead.elastic&&this.knead.relaxing>0;
+      if(returning)for(const b of this.gel.beads){
+        b.restX=b.ox;b.restY=b.oy;b.restZ=b.oz;
+      }
       this.stopShape();
+      this.recovering=returning;
       this.lastHit=this.age;
       this.peak=clamp(speed/7,.12,1);
       this.omega+=this.vx*.46;
@@ -139,7 +148,7 @@ window.GelBody=(()=>{
       const thick=clamp(this.volume/(PI*rx*rz)*.82,.18,min(.57,this.span*.74));
       const skew=clamp(.075*this.vx,-.14,.14);
       this.rx=rx;this.rz=rz;this.flatH=thick;
-      this.retained=.17+.18*this.peak;
+      this.retained=window.Mix?.elastic?0:.17+.18*this.peak;
       for(const b of this.gel.beads){
         const x=(b.X-this.cx)/this.halfW,z=(b.Z-this.cz)/this.halfD;
         const t=b.level=clamp((b.Y-this.low)/this.span,0,1);
@@ -170,10 +179,16 @@ window.GelBody=(()=>{
         b.X=mix(b.ox,b.tx,f);
         b.Y=mix(b.oy,b.ty,f);
         b.Z=mix(b.oz,b.tz,f);
+        if(this.recovering){
+          const spring=(1-f)*release;
+          b.X+=(b.restX-b.ox)*spring;
+          b.Y+=(b.restY-b.oy)*spring;
+          b.Z+=(b.restZ-b.oz)*spring;
+        }
       }
       if(this.knead.bonds.length)this.knead.stick();
       if(t===1){
-        this.peak=this.spread=this.squash=0;
+        this.peak=this.spread=this.squash=0;this.recovering=false;
         this.gel.pairs(false);this.measure();this.snapshot();
       }
     }

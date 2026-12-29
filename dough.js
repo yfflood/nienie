@@ -6,6 +6,9 @@ window.Dough=(()=>{
   const clamp=(v,a,b)=>min(b,max(a,v));
   const gridIndex=(x,y)=>floor((1.6-y)*102.4)*256+floor((x+1.25)*102.4);
   const front=[1,0,0,0,1,0,0,0,1];
+  // A wax lip grips the material underneath. Tension rises smoothly as
+  // the finger moves away; the core must never be pulled out of its mould.
+  const tether=d=>d>.00001?.35*Math.tanh(d/.35)/d:1;
   let skin;
 
   // Intersect three pairs of depth maps. This keeps an inner rim open,
@@ -32,7 +35,7 @@ window.Dough=(()=>{
   class Dough extends Slime{
     make(){
       this.beads=[];this.links=[];this.held=false;this.quiet=0;
-      this.body=null;this.surfaceDirty=true;
+      this.body=null;this.surfaceDirty=true;this.mould=null;
     }
     bindVolume(proj,m){
       const shape=hull(proj);
@@ -56,6 +59,7 @@ window.Dough=(()=>{
       }
       this.heads=new Int32Array(48**3);
       this.next=new Int32Array(this.beads.length);
+      if(proj)this.mould=this.beads.map(({X,Y,Z})=>[X,Y-.24,Z]);
       this.turn(m);this.link();
     }
     turn(m){
@@ -63,10 +67,15 @@ window.Dough=(()=>{
       // Rotate the same points, including hidden layers of a fold, without
       // resampling a screen-space height field.
       const cx=this.body?.cx??0,cy=this.body?this.body.low+this.body.span*.5:.24,cz=this.body?.cz??0;
+      let index=0;
       for(const p of this.beads){
         const i=p.X-cx,j=p.Y-cy,k=p.Z-cz;
-        const x=i*a[0]+j*a[1]+k*a[2],y=i*a[3]+j*a[4]+k*a[5],z=i*a[6]+j*a[7]+k*a[8];
+        const home=!this.body&&this.mould?.[index++];
+        const x=home?home[0]:i*a[0]+j*a[1]+k*a[2];
+        const y=home?home[1]:i*a[3]+j*a[4]+k*a[5];
+        const z=home?home[2]:i*a[6]+j*a[7]+k*a[8];
         p.X=cx+x*m[0]+y*m[3]+z*m[6];p.Y=cy+x*m[1]+y*m[4]+z*m[7];p.Z=cz+x*m[2]+y*m[5]+z*m[8];
+        if(home){p.ox=p.X;p.oy=p.Y;p.oz=p.Z;}
         p.x=p.X;p.y=p.Y;p.z=p.Z;
       }
       this.view=m;this.held=false;this.quiet=0;this.surfaceDirty=true;
@@ -137,29 +146,35 @@ window.Dough=(()=>{
       for(const b of this.beads){b.ox=b.X;b.oy=b.Y;b.oz=b.Z;}
     }
     grab(p){
-      if(!this.held){this.snapshot();this.link();}
+      // While any wax remains, use the original local attachment for
+      // each stroke. Repeated short pulls cannot walk the gel out of it.
+      if(!this.mould&&!this.held){this.snapshot();this.link();}
       this.held=true;
-      const a=this.pick(p.x,p.y);
-      p.clay={x:p.x,y:p.y,z:a?.Z??0};
+      const x=p.ox??p.x,y=p.oy??p.y,a=this.pick(x,y);
+      p.clay={x,y,z:a?.oz??0};
     }
     release(){
       if(!this.held)return;
-      this.held=false;this.quiet=.36;
+      this.held=false;this.quiet=.44;
       for(const a of this.beads){
-        a.tx=a.X+.26*(a.ox-a.X);a.ty=a.Y+.26*(a.oy-a.Y);a.tz=a.Z+.26*(a.oz-a.Z);
+        a.tx=a.ox;a.ty=a.oy;a.tz=a.oz;
       }
     }
     move(hands,dt){
       if(!hands.length&&this.quiet<=0)return false;
-      for(const p of hands)if(!p.clay)this.grab(p);
+      for(const p of hands){
+        if(!p.clay)this.grab(p);
+        const h=p.clay,dx=p.x-(p.x0??h.x),dy=p.y-(p.y0??h.y);
+        const len=hypot(dx,dy),k=tether(len);
+        h.dx=dx*k;h.dy=dy*k;h.dz=min(.23,len*.6)-.1;
+      }
       for(const a of this.beads){
         if(hands.length){
           let x=0,y=0,z=0,weight=0;
           for(const p of hands){
             const h=p.clay,dx=h.x-a.ox,dy=h.y-a.oy,dz=h.z-a.oz;
-            const w=exp(-5*(dx*dx+dy*dy+dz*dz));
-            const u=p.x-h.x,v=p.y-h.y;
-            weight+=w;x+=w*u;y+=w*v;z+=w*(min(.23,hypot(u,v)*.6)-.1);
+            const w=exp(-4.4*(dx*dx+dy*dy+dz*dz));
+            weight+=w;x+=w*h.dx;y+=w*h.dy;z+=w*h.dz;
           }
           const f=1/max(1,weight);
           a.tx=a.ox+x*f;a.ty=a.oy+y*f;a.tz=a.oz+z*f;
@@ -167,8 +182,10 @@ window.Dough=(()=>{
         const f=1-exp(-dt*(hands.length?47:14));
         a.X+=f*(a.tx-a.X);a.Y+=f*(a.ty-a.Y);a.Z+=f*(a.tz-a.Z);
       }
-      this.solve(.17);
+      const resting=!hands.length&&this.quiet<=dt;
+      if(!resting)this.solve(.17);
       for(const a of this.beads){
+        if(resting){a.X=a.ox;a.Y=a.oy;a.Z=a.oz;}
         a.x=a.X=clamp(a.X,-this.xx,this.xx);
         a.y=a.Y=clamp(a.Y,this.cy-this.yy,this.cy+this.yy);
         a.z=a.Z;
@@ -233,7 +250,11 @@ window.Dough=(()=>{
       ctx.clearRect(0,0,w,w);
       this.cast(ctx,w);
       ctx.drawImage(mesh,0,0,w,w);
-      if(holes)this.uncover(holes,grips,w/(2*this.half),lip);
+      window.Toppings?.draw(ctx,this);
+      if(holes)this.uncover(holes,grips.map(([x,y,u,v])=>{
+        const k=tether(hypot(u,v));
+        return [x,y,u*k,v*k];
+      }),w/(2*this.half),lip);
     }
   }
   return Dough;

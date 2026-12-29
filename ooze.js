@@ -253,6 +253,11 @@ window.Syrup=(()=>{
         px[u*4+3]=sat(.54+f)*min(255,180+65*thickness+52*glint+28*edge);
       }
       this.ctx.putImageData(this.pixels,0,0,0,0,w,h);
+      this.last={x0,y1,res,w,h};
+      this.blit(ctx);
+    }
+    blit(ctx){
+      const {x0,y1,res,w,h}=this.last;
       ctx.save();ctx.translate(x0,y1);ctx.scale(1/res,-1/res);
       if(this.ground){
         ctx.shadowColor='#6a30276b';ctx.shadowOffsetX=1;
@@ -263,8 +268,8 @@ window.Syrup=(()=>{
   }
 
   function launch(s,{projector,pressure,slow,limit,name},top){
-    const n=slope(projector,s.ox,s.oy);
-    const rich=s.rich=['蜂蜜','奶黄','蜜薯','咸蛋黄','焦糖','蛋黄'].includes(name);
+    const n=s.normal??slope(projector,s.ox,s.oy);
+    const rich=s.rich=s.ball?s.tray.item.sound!=='fruit':['蜂蜜','奶黄','蜜薯','咸蛋黄','焦糖','蛋黄'].includes(name);
     const power=(slow?.67:1)*(.79+.25*pressure)*s.dose;
     const side=abs(n.x)>.12?Math.sign(n.x):Math.random()<.5?1:-1;
     s.normal=n;s.side=side;s.parts=[];s.origin={x:s.x,y:s.y,z:s.z};
@@ -305,14 +310,20 @@ window.Syrup=(()=>{
 
   // Puddles remain in board coordinates. Merge spread footprints in plan
   // view before foreshortening them into the shallow ellipse of the board.
-  function deposit(pool,surface,p,dt,limit,floor){
+  function deposit(pool,surface,p,dt,limit,floor,gutter){
     const t=p.rest+=dt,death=.93+.25*sat(p.mass*9);
     if(t>death)return false;
     const fade=1-ease((t-death*.52)/(death*.48));
     const rush=1-exp(-t*23);
     const speed=abs(p.impact);
     const r=p.mass*(.9+(1.01+speed*.066)*rush+.18*Math.sin(t*28)*exp(-9*t))*fade;
-    const x=p.lx+p.slide*rush,z=p.lz+.038*rush;
+    let x=p.lx+p.slide*rush;
+    const z=p.lz+.038*rush,aspect=gutter?.aspect??.19;
+    if(gutter){
+      // The sloping seam guides runoff to the low pocket of a tilted bag.
+      const w=max(0,gutter.width-r);
+      x+=(clamp(x,gutter.mid-w,gutter.mid+w)-x)*rush;
+    }
     const point=(x,z,r)=>{
       const edge=max(.18,.963-r/limit);
       const k=min(1,edge/hypot(x/limit,z));
@@ -321,7 +332,7 @@ window.Syrup=(()=>{
     const center=point(x,z,r*.94);
     pool.add(center,point(x-p.slide*.79,z-.062*rush,r*.76));
     const crush=p.mass*(1-ease(t/.066));
-    if(crush>.005)surface.add({x:center.x,y:floor+.015+.19*center.y+.28*crush,z,r:crush});
+    if(crush>.005)surface.add({x:center.x,y:floor+.015+aspect*center.y+.28*crush,z,r:crush});
     if(p.mass<.031)return true;
     // The rim pushes out in unequal lobes. A few satellites rise briefly
     // from the contact ring and settle back onto their own wet footprints.
@@ -337,9 +348,9 @@ window.Syrup=(()=>{
       const q=min(1,t/hop),up=q*(1-q)*min(.47,p.mass*speed*1.18);
       const end=point(x+1.65*dx*len,z+1.52*dz*len,r*.158);
       if(t<hop){
-        const air={x:end.x,y:floor+.015+.19*end.y+up,z:-end.y,r:p.mass*.29};
+        const air={x:end.x,y:floor+.015+aspect*end.y+up,z:-end.y,r:p.mass*.29};
         surface.add(air);
-        if(q<.4)surface.add(air,{x:tip.x,y:floor+.015+.19*tip.y,z:-tip.y,r:p.mass*(.5-q)});
+        if(q<.4)surface.add(air,{x:tip.x,y:floor+.015+aspect*tip.y,z:-tip.y,r:p.mass*(.5-q)});
       }else pool.add(end);
     }
     return true;
@@ -361,7 +372,7 @@ window.Syrup=(()=>{
     const drain=ease((t-.075)/(s.rich?.91:.66));
     // Flow clings to the front until the underside turns away from us. A
     // pendant drop releases there rather than painting across empty air.
-    let run=min(max(0,s.y-foot-coat*.55),(.36+.24*s.dose)*drain);
+    let run=min(max(0,s.y-foot-coat*.55),(s.ball?s.ball.r*1.37:.36+.24*s.dose)*drain);
     const offset=u=>u*(s.normal.x*.147+.046*Math.sin(13*u)*s.side);
     if(projector&&run>.025){
       let z=depthAt(projector,s.ox,s.oy);
@@ -425,8 +436,8 @@ window.Syrup=(()=>{
     else if(snap<1){curve(0,neck*(1-snap),5);curve(neck+snap*(1-neck),1,5);}
   }
 
-  function fly(s,surface,pool,dt,{floor,limit,projector,shell},top){
-    let visible=true;
+  function fly(s,surface,pool,dt,{floor,limit,projector,shell,gutter},top,kept){
+    let visible=!s.ball||s.normal.z>-.15;
     if(s.anchor&&projector&&shell?.remaining){
       const p=projector.project(s.anchor);
       const z=depthAt(projector,p.x,p.y);
@@ -439,6 +450,7 @@ window.Syrup=(()=>{
     let active=s.age<1.58;
     film(s,surface,floor,s.age,s.visibility,shell?.remaining?projector:null);
     for(const p of s.parts){
+      if(p.settled)continue;
       const t=s.age-p.delay;
       if(t<0)continue;
       if(!p.rest){
@@ -454,7 +466,8 @@ window.Syrup=(()=>{
         const r=p.mass*expand*ease(t/(p.drip?.124:.069))*(1+.13*Math.sin(t*31)*exp(-t*5));
         const x=p.origin.x+(s.x-p.origin.x)*follow+p.vx*jet*(1+.12*forward);
         const y=p.origin.y+(s.y-p.origin.y)*follow+p.vy*jet-5.35*u*u;
-        const landing=clamp(z*.65,-.86,.83),foot=floor+.015-.19*landing;
+        const landing=s.ball?clamp(z*.19,-.31,.15):clamp(z*.65,-.86,.83);
+        const foot=floor+.015-(gutter?.aspect??.19)*landing;
         const head={x:clamp(x,-limit+r,limit-r),y:clamp(y-.14*forward,foot+r*.35,top-r),r,z};
         const life=p.life*(s.released?.95:1);
         if(p.lead){
@@ -480,17 +493,26 @@ window.Syrup=(()=>{
           active=true;
         }
       }
-      if(p.rest&&deposit(pool,surface,p,dt,limit,floor))active=true;
+      if(!p.rest)continue;
+      if(kept&&p.rest>=.44){
+        // Freeze only the footprint, never a jet or its moving source.
+        // Store no references to the mesh or the hand that opened it.
+        p.settled=true;
+        const {lx,lz,mass,slide,impact,angle,drip}=p;
+        if(mass>.018)kept.push({lx,lz,mass,slide,impact,angle,drip,rest:.45});
+      }else if(deposit(pool,surface,p,dt,limit,floor,gutter))active=true;
     }
     return active;
   }
   return class Syrup{
     constructor(palette){
       this.palette=palette;this.streams=[];
+      this.kept=[];
       this.surface=new Surface(palette);
       this.pool=new Surface(palette,true);
     }
-    get active(){return this.streams.length!==0;}
+    get visible(){return this.streams.length>0||this.kept.length>0;}
+    get active(){return this.streams.length>0||!!(this.kept.length&&!window.Mix?.keepJuice);}
     bind(s,clay,x,y){
       // Prefer near-surface material at the rupture over buried layers.
       const near=[],scores=[];
@@ -515,11 +537,58 @@ window.Syrup=(()=>{
       if(this.streams.length>4)this.streams.shift();
       return s;
     }
+    burst(ball,tray){
+      const f=ball.fracture;
+      if(!f||ball.depth!==3||this.streams.some(s=>s.ball===ball))return;
+      this.tray=tray;
+      // A rupture lives on the rotating pearl; released drops then travel
+      // independently down the clear front wall of the bag.
+      const m=tray.view,axis=[];
+      for(let i=0;i<9;i+=3)axis.push(f.nx*m[i]+f.ny*m[i+1]+f.nz*m[i+2]);
+      const s={ball,tray,axis,age:0,visibility:1,dose:clamp(ball.r*3.33,.56,.73)};
+      this.streams.push(s);
+      if(this.streams.length>5)this.streams.shift();
+      return s;
+    }
+    pocket(tray){
+      if(this.gutter&&tray.rim===this.gutter.rim)return this.gutter;
+      // Test the actual projected bag silhouette. Its lowest usable stretch
+      // can move sideways when viewed from an angle.
+      const floor=(tray.pocket?.floor??min(...tray.balls.map(b=>b.y-b.r)))+.064;
+      let l=1,r=-1;
+      if(tray.rim)for(let i=-24;i<=24;i++){
+        const x=i*.045;
+        if(this.pool.ctx.isPointInPath(tray.rim,x,-floor)){l=min(l,x);r=max(r,x);}
+      }
+      return this.gutter={rim:tray.rim,floor,mid:(l+r)*.5,width:max(.17,(r-l)*.49),aspect:.33};
+    }
     draw(ctx,dt,scene){
-      if(!this.active)return;
+      if(!this.visible)return;
+      const tray=this.tray;
+      if(tray){
+        ctx.save();
+        if(tray.rim){
+          ctx.scale(1,-1);ctx.clip(tray.rim);ctx.scale(1,-1);
+        }
+        const gutter=this.pocket(tray);
+        scene={...scene,floor:gutter.floor,limit:1.02,gutter};
+      }
       const {transform,cy,zoom,exposed,floor,limit,slow}=scene;
       const [a,b,c,d,tx,ty]=transform,top=cy+1.06/zoom;
+      const keep=!!window.Mix?.keepJuice;
+      const reuse=keep&&!this.streams.length&&this.pool.last&&this.lastLimit===limit&&this.lastRim===tray?.rim;
       this.streams=this.streams.filter(s=>{
+        if(s.ball){
+          const {ball,axis}=s,m=tray.view;
+          const component=k=>m[k]*axis[0]+m[k+3]*axis[1]+m[k+6]*axis[2];
+          s.normal={x:component(0),y:component(1),z:component(2)};
+          s.ox=s.x=ball.x+ball.r*s.normal.x;
+          s.oy=s.y=ball.y+ball.r*s.normal.y;
+          s.z=ball.z+ball.r*s.normal.z;
+          if(!s.parts)launch(s,scene,top);
+          s.age+=dt;
+          return fly(s,this.surface,this.pool,dt,scene,top,keep?this.kept:null);
+        }
         let dx=0,dy=0;
         for(const pin of s.pins){dx+=pin.b.x-pin.x;dy+=pin.b.y-pin.y;}
         const mobility=ease((exposed-.28)/.65)/max(1,s.pins.length);
@@ -534,13 +603,23 @@ window.Syrup=(()=>{
         }
         if(!s.parts)launch(s,scene,top);
         s.age+=dt;
-        return fly(s,this.surface,this.pool,dt,scene,top);
+        return fly(s,this.surface,this.pool,dt,scene,top,keep?this.kept:null);
       });
       ctx.save();
-      ctx.translate(0,floor+.015);ctx.scale(1,.19);
-      this.pool.render(ctx,slow,scene);
+      ctx.translate(0,floor+.015);ctx.scale(1,scene.gutter?.aspect??.19);
+      if(reuse)this.pool.blit(ctx);
+      else{
+        if(this.kept.length>112)this.kept.splice(0,this.kept.length-112);
+        if(this.kept.length){
+          this.kept=this.kept.filter(p=>deposit(this.pool,this.surface,p,keep?0:dt,limit,floor,scene.gutter));
+        }
+        this.pool.render(ctx,slow,scene);
+        this.lastLimit=limit;
+        this.lastRim=tray?.rim;
+      }
       ctx.restore();
       this.surface.render(ctx,slow,scene);
+      if(tray)ctx.restore();
     }
   };
 })();

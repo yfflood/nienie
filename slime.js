@@ -36,6 +36,13 @@ window.Slime=(()=>{
     }
   }
   class Slime {
+    // Fraction of the initial strain in a damped spring released at rest.
+    // The small overshoot gives way to an exact rest pose on the last frame.
+    static recoil(time,slow=false){
+      if(time>=1)return 0;
+      if(slow)return Math.exp(-10*time)*(1+10*time);
+      return Math.exp(-7*time)*(Math.cos(9*time)+7/9*Math.sin(9*time));
+    }
     constructor(canvas,inside,item,liquid,lift,zoom,reduced=false) {
       this.canvas=canvas;
       this.ctx=canvas.getContext('2d');
@@ -465,6 +472,7 @@ window.Slime=(()=>{
         ctx.restore();
       }
       ctx.restore();
+      window.Toppings?.draw(ctx,this);
       if(holes)this.uncover(holes,grips,unit,lip);
     }
     // Only the exposed area changes as chips come off. The same particles,
